@@ -5,9 +5,10 @@ import { MatTableModule, MatTableDataSource } from '@angular/material/table';
 import { ClientClient, ClientType, OutbackClient, OutbackClientFamily, OutbackClientLoginRedirectUri, OutbackClientScope, OutbackScope, ScopeClient } from '../services/generated/api.generated';
 
 @Component({
-  selector: 'app-client-detail',
-  templateUrl: './client-detail.component.html',
-  styleUrls: ['./client-detail.component.css']
+    selector: 'app-client-detail',
+    templateUrl: './client-detail.component.html',
+    styleUrls: ['./client-detail.component.css'],
+    standalone: false
 })
 
 export class ClientDetailComponent implements OnInit {

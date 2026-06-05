@@ -8,9 +8,10 @@ import { MatSelectModule } from '@angular/material/select';
 import { ClientClient, ClientType, CreateClient, OutbackClient, OutbackClientFamily } from '../services/generated/api.generated';
 
 @Component({
-  selector: 'app-clients',
-  templateUrl: './clients.component.html',
-  styleUrls: ['./clients.component.css']
+    selector: 'app-clients',
+    templateUrl: './clients.component.html',
+    styleUrls: ['./clients.component.css'],
+    standalone: false
 })
 export class ClientsComponent implements AfterViewInit {
   @ViewChild(MatPaginator) paginator!: MatPaginator;
