@@ -7,7 +7,7 @@
     <File Path=".gitignore" />
     <File Path="LICENSE" />
     <File Path="README.md" />
-    <File Path="Todo.txt" />
+    <File Path="workitems/Todo.txt" />
   </Folder>
   <Folder Name="/src/" />
   <Folder Name="/src/Aspire/">
