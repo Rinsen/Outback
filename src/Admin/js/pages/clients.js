@@ -26,7 +26,7 @@ import { Grid } from "../core/grid.js";
 import { ListEditor } from "../core/list-editor.js";
 import { Modal } from "../core/modal.js";
 import { Toolbar } from "../core/toolbar.js";
-import { boolBadge, escapeHtml, toast } from "../core/ui.js";
+import { boolBadge, escapeHtml, setButtonBusy, toast } from "../core/ui.js";
 
 /** ClientType enum values (Rinsen.Outback.Clients.ClientType). */
 const CLIENT_TYPES = { 0: "Confidential", 1: "Public" };
@@ -60,12 +60,13 @@ const COLUMNS = [
     key: "clientId",
     label: "Client ID",
     render: (v) => (v ? `<code>${escapeHtml(v)}</code>` : "—"),
+    rawHtml: true,
     width: "320px",
   },
   { key: "name", label: "Name" },
-  { key: "description", label: "Description", render: (v) => truncateDescription(v) },
-  { key: "clientType", label: "Type", render: (v) => typeBadge(v), width: "120px" },
-  { key: "active", label: "Status", render: (v) => boolBadge(v), width: "100px" },
+  { key: "description", label: "Description", render: (v) => truncateDescription(v), rawHtml: true },
+  { key: "clientType", label: "Type", render: (v) => typeBadge(v), rawHtml: true, width: "120px" },
+  { key: "active", label: "Status", render: (v) => boolBadge(v), rawHtml: true, width: "100px" },
 ];
 
 const EMPTY_MESSAGE = "No clients yet.";
@@ -97,20 +98,11 @@ const grid = new Grid(gridEl, {
       selected.length ? `Delete (${selected.length})` : "Delete",
     );
   },
-});
-
-// Double-click a row to open the client (the Update modal shows every
-// field and collection). The checkbox cell is excluded so selection
-// clicks never open a modal.
-grid.tbodyEl.addEventListener("dblclick", (event) => {
-  const tr = event.target.closest("tr");
-  if (!tr || event.target.closest(".grid-check-cell")) return;
-  for (const [row, rowEl] of grid.rowEls) {
-    if (rowEl === tr) {
-      openUpdateModal(row);
-      return;
-    }
-  }
+  // Double-click a row, or press Enter/Space with the row focused, to open
+  // the client (the Update modal shows every field and collection). The
+  // Grid wires the activation up and excludes the checkbox cell so selection
+  // never opens a modal.
+  onRowOpen: (row) => openUpdateModal(row),
 });
 
 // Toolbar. Create buttons first, then the selection-driven actions
@@ -186,14 +178,6 @@ function hideError() {
 errorRetryEl.addEventListener("click", () => loadClients());
 
 // --- Shared form helpers ----------------------------------------------------
-
-/** Toggles a button's busy state (spinner + disabled). */
-function setButtonBusy(button, busy, idleLabel, busyLabel) {
-  button.disabled = busy;
-  button.innerHTML = busy
-    ? `<span class="spinner-border spinner-border-sm me-2" role="status"></span>${escapeHtml(busyLabel)}`
-    : escapeHtml(idleLabel);
-}
 
 /** Shows an inline error alert, or hides it when message is null/empty. */
 function setFormError(alertEl, message) {
@@ -718,7 +702,7 @@ function fillSecretsEditor(secrets) {
     row.innerHTML = `
       <div class="col-md-4"><code class="text-secondary">${escapeHtml(secret.secret || "****")}</code></div>
       <div class="col-md-6">
-        <input class="form-control form-control-sm" data-secret-desc placeholder="Description">
+        <input class="form-control form-control-sm" data-secret-desc aria-label="Secret description" placeholder="Description">
       </div>`;
     row.querySelector("[data-secret-desc]").value = secret.description ?? "";
     row.appendChild(secretRemoveCell());
@@ -739,10 +723,10 @@ addSecretButton.addEventListener("click", async () => {
   row.className = "row g-2 align-items-center mb-2 secret-row";
   row.innerHTML = `
     <div class="col-md-4">
-      <input class="form-control form-control-sm" data-new-secret placeholder="Secret value">
+      <input class="form-control form-control-sm" data-new-secret aria-label="Secret value" placeholder="Secret value">
     </div>
     <div class="col-md-6">
-      <input class="form-control form-control-sm" data-secret-desc placeholder="Description">
+      <input class="form-control form-control-sm" data-secret-desc aria-label="Secret description" placeholder="Description">
     </div>`;
   row.querySelector("[data-new-secret]").value = value;
   row.appendChild(secretRemoveCell());

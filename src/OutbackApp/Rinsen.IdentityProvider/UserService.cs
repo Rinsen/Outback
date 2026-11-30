@@ -61,6 +61,11 @@ public class UserService : IUserService
         return users;
     }
 
+    public Task<int> CountAsync()
+    {
+        return _identityStorage.CountAsync();
+    }
+
     public async Task<User> GetAsync(Guid identityId)
     {
         var identity = await GetIdentityOrThrow(identityId);
@@ -181,33 +186,84 @@ public class UserService : IUserService
 
     public async Task<string> EnableTotpAsync(Guid identityId)
     {
+        var currentUserId = GetCurrentUserId();
+
         await GetIdentityOrThrow(identityId);
 
         var localAccount = await GetLocalAccountOrThrow(identityId);
 
-        if (localAccount.SharedTotpSecret is null || localAccount.SharedTotpSecret.Length == 0)
+        if (localAccount.SharedTotpSecret.Length == 0)
         {
+            // ADM-024: generate lazily on first enable (no longer pre-generated
+            // for every account in LocalAccountService.CreateAsync).
             var secret = new byte[64];
             _cryptoRandom.GetBytes(secret);
             localAccount.SharedTotpSecret = secret;
         }
+        else if (localAccount.TotpSecretRevealedAt is not null)
+        {
+            // ADM-024: the secret was already shown once. Silently re-fetching it
+            // is the abuse the "shown only once" promise exists to stop, so force
+            // an explicit rotate (or disable + re-enable) instead.
+            throw new TotpSecretAlreadyRevealedException(
+                "The TOTP secret for this user was already revealed. Rotate it, or disable and re-enable TOTP.");
+        }
 
+        localAccount.TwoFactorTotpEnabled = DateTimeOffset.Now;
+        localAccount.TotpSecretRevealedAt = DateTimeOffset.Now;
+
+        await _localAccountStorage.UpdateAsync(localAccount);
+
+        // ADM-024: audit with the acting admin's identity. The Base32 secret
+        // itself is never logged.
+        _log.LogInformation("TOTP enabled for user {IdentityId} by admin {CurrentUserId}", identityId, currentUserId);
+
+        return Base32Encoding.ToString(localAccount.SharedTotpSecret);
+    }
+
+    // ADM-024: explicit admin re-enrollment. Always issues a fresh secret and
+    // reveals it once; the previous secret (and any authenticator enrolled with
+    // it) is invalidated — that break is the detection signal that a rotate
+    // happened.
+    public async Task<string> RotateTotpAsync(Guid identityId)
+    {
+        var currentUserId = GetCurrentUserId();
+
+        await GetIdentityOrThrow(identityId);
+
+        var localAccount = await GetLocalAccountOrThrow(identityId);
+
+        var secret = new byte[64];
+        _cryptoRandom.GetBytes(secret);
+        localAccount.SharedTotpSecret = secret;
+        localAccount.TotpSecretRevealedAt = DateTimeOffset.Now;
         localAccount.TwoFactorTotpEnabled = DateTimeOffset.Now;
 
         await _localAccountStorage.UpdateAsync(localAccount);
+
+        _log.LogInformation("TOTP rotated for user {IdentityId} by admin {CurrentUserId}", identityId, currentUserId);
 
         return Base32Encoding.ToString(localAccount.SharedTotpSecret);
     }
 
     public async Task DisableTotpAsync(Guid identityId)
     {
+        var currentUserId = GetCurrentUserId();
+
         await GetIdentityOrThrow(identityId);
 
         var localAccount = await GetLocalAccountOrThrow(identityId);
 
         localAccount.TwoFactorTotpEnabled = null;
 
+        // ADM-024: wipe the secret material so a later DB compromise does not
+        // yield a usable TOTP secret for a disabled account.
+        localAccount.SharedTotpSecret = Array.Empty<byte>();
+        localAccount.TotpSecretRevealedAt = null;
+
         await _localAccountStorage.UpdateAsync(localAccount);
+
+        _log.LogInformation("TOTP disabled for user {IdentityId} by admin {CurrentUserId}", identityId, currentUserId);
     }
 
     public async Task DeleteAsync(Guid identityId)

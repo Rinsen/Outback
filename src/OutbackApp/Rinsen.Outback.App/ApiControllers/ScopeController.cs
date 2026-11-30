@@ -33,6 +33,16 @@ public class ScopeController : ControllerBase
         return clients;
     }
 
+    // GET api/<ScopeController>/Count
+    [HttpGet("Count")]
+    [EndpointDescription("Get the number of scopes")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(403)]
+    public async Task<ActionResult<int>> GetCount()
+    {
+        return Ok(await _scopeService.CountAsync());
+    }
+
     // GET api/<ScopeController>/5
     [HttpGet("{id}")]
     [EndpointDescription("Get a specific scope by id")]

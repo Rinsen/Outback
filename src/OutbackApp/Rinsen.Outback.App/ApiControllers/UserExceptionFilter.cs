@@ -1,3 +1,4 @@
+using System;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Rinsen.IdentityProvider;
@@ -32,6 +33,19 @@ public class UserExceptionFilter : IExceptionFilter
                 context.ExceptionHandled = true;
                 break;
 
+            case ActivityItemNotFoundException activityItemNotFound:
+                // A session/grant that is not found — or that belongs to a
+                // different user — is reported identically so the API does not
+                // reveal whether the item exists for another identity.
+                context.Result = new NotFoundObjectResult(new { detail = activityItemNotFound.Message });
+                context.ExceptionHandled = true;
+                break;
+
+            case ArgumentException argument:
+                context.Result = new BadRequestObjectResult(new { detail = argument.Message });
+                context.ExceptionHandled = true;
+                break;
+
             case IdentityAlreadyExistException identityExists:
                 context.Result = new BadRequestObjectResult(new { detail = identityExists.Message });
                 context.ExceptionHandled = true;
@@ -39,6 +53,14 @@ public class UserExceptionFilter : IExceptionFilter
 
             case LocalAccountAlreadyExistException accountExists:
                 context.Result = new BadRequestObjectResult(new { detail = accountExists.Message });
+                context.ExceptionHandled = true;
+                break;
+
+            case TotpSecretAlreadyRevealedException alreadyRevealed:
+                // ADM-024: the TOTP secret was already shown once. 409 signals
+                // the conflict; the detail tells the caller to rotate or
+                // disable + re-enable.
+                context.Result = new ConflictObjectResult(new { detail = alreadyRevealed.Message });
                 context.ExceptionHandled = true;
                 break;
         }

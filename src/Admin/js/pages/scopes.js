@@ -18,7 +18,7 @@ import { Grid } from "../core/grid.js";
 import { ListEditor } from "../core/list-editor.js";
 import { Modal } from "../core/modal.js";
 import { Toolbar } from "../core/toolbar.js";
-import { boolBadge, escapeHtml, toast } from "../core/ui.js";
+import { boolBadge, escapeHtml, setButtonBusy, toast } from "../core/ui.js";
 
 /** Max characters shown in the Description column before truncating. */
 const DESCRIPTION_LIMIT = 80;
@@ -40,23 +40,26 @@ const COLUMNS = [
     key: "scopeName",
     label: "Scope name",
     render: (v) => (v ? `<code>${escapeHtml(v)}</code>` : "—"),
+    rawHtml: true,
     width: "200px",
   },
   { key: "displayName", label: "Name" },
-  { key: "description", label: "Description", render: (v) => truncateDescription(v) },
+  { key: "description", label: "Description", render: (v) => truncateDescription(v), rawHtml: true },
   {
     key: "audience",
     label: "Audience",
     render: (v) => (v ? escapeHtml(v) : '<span class="text-secondary">—</span>'),
+    rawHtml: true,
   },
   {
     key: "scopeClaims",
     label: "Claims",
     render: (v) => (v?.length ? String(v.length) : '<span class="text-secondary">—</span>'),
+    rawHtml: true,
     sortValue: (row) => row.scopeClaims?.length ?? 0,
     width: "90px",
   },
-  { key: "enabled", label: "Status", render: (v) => boolBadge(v), width: "100px" },
+  { key: "enabled", label: "Status", render: (v) => boolBadge(v), rawHtml: true, width: "100px" },
 ];
 
 const EMPTY_MESSAGE = "No scopes yet.";
@@ -74,6 +77,8 @@ const grid = new Grid(gridEl, {
   columns: COLUMNS,
   selectable: true,
   rowKey: (row) => row.id,
+  // Scopes have no email/name; the scope name is their identity.
+  rowLabel: (row) => row.scopeName,
   pageSize: 10,
   pageSizes: [10, 25, 50],
   sortKey: "scopeName",
@@ -88,20 +93,11 @@ const grid = new Grid(gridEl, {
       selected.length ? `Delete (${selected.length})` : "Delete",
     );
   },
-});
-
-// Double-click a row to open the scope (the Update modal shows every
-// field and the claims). The checkbox cell is excluded so selection
-// clicks never open a modal.
-grid.tbodyEl.addEventListener("dblclick", (event) => {
-  const tr = event.target.closest("tr");
-  if (!tr || event.target.closest(".grid-check-cell")) return;
-  for (const [row, rowEl] of grid.rowEls) {
-    if (rowEl === tr) {
-      openUpdateModal(row);
-      return;
-    }
-  }
+  // Double-click a row, or press Enter/Space with the row focused, to open
+  // the scope (the Update modal shows every field and the claims). The Grid
+  // wires the activation up and excludes the checkbox cell so selection
+  // never opens a modal.
+  onRowOpen: (row) => openUpdateModal(row),
 });
 
 // Toolbar. Create button first, then the selection-driven actions
@@ -172,14 +168,6 @@ function hideError() {
 errorRetryEl.addEventListener("click", () => loadScopes());
 
 // --- Shared form helpers ----------------------------------------------------
-
-/** Toggles a button's busy state (spinner + disabled). */
-function setButtonBusy(button, busy, idleLabel, busyLabel) {
-  button.disabled = busy;
-  button.innerHTML = busy
-    ? `<span class="spinner-border spinner-border-sm me-2" role="status"></span>${escapeHtml(busyLabel)}`
-    : escapeHtml(idleLabel);
-}
 
 /** Shows an inline error alert, or hides it when message is null/empty. */
 function setFormError(alertEl, message) {

@@ -23,6 +23,13 @@ public class ScopeService
             .Include(m => m.ScopeClaims).ToListAsync();
     }
 
+    public Task<int> CountAsync()
+    {
+        return _outbackDbContext.Scopes
+            .Where(m => m.Deleted == null)
+            .CountAsync();
+    }
+
     public Task<OutbackScope?> GetScopeAsync(int id)
     {
         return _outbackDbContext.Scopes

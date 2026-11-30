@@ -45,16 +45,16 @@ public class LocalAccountService : ILocalAccountService
     public async Task<CreateLocalAccountResult> CreateAsync(Guid identityId, string loginId, string password)
     {
         var passwordSalt = new byte[_options.NumberOfBytesInPasswordSalt];
-        var totpSecret = new byte[64];
         _cryptoRandom.GetBytes(passwordSalt);
-        _cryptoRandom.GetBytes(totpSecret);
 
+        // ADM-024: no longer pre-generate a TOTP secret for every account. The
+        // secret is created lazily on first enable, so an account without TOTP
+        // holds no secret material at all.
         var localAccount = new LocalAccount
         {
             IdentityId = identityId,
             IterationCount = _options.IterationCount,
             PasswordSalt = passwordSalt,
-            SharedTotpSecret = totpSecret,
             LoginId = loginId
         };
 
@@ -165,12 +165,22 @@ public class LocalAccountService : ILocalAccountService
     public async Task<string> EnableTotp()
     {
         var localAccount = await _localAccountStorage.GetAsync(_identityAccessor.IdentityId);
-        var result = Base32Encoding.ToString(localAccount.SharedTotpSecret);
+
+        // ADM-024: the secret is no longer pre-generated, so create it on first
+        // enable (this self-service path is the user's own 2FA and simply
+        // returns the secret; the admin path enforces reveal-once).
+        if (localAccount.SharedTotpSecret.Length == 0)
+        {
+            var secret = new byte[64];
+            _cryptoRandom.GetBytes(secret);
+            localAccount.SharedTotpSecret = secret;
+        }
 
         localAccount.TwoFactorTotpEnabled = DateTimeOffset.Now;
+        localAccount.TotpSecretRevealedAt = DateTimeOffset.Now;
 
         await _localAccountStorage.UpdateAsync(localAccount);
 
-        return result;
+        return Base32Encoding.ToString(localAccount.SharedTotpSecret);
     }
 }

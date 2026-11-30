@@ -239,6 +239,11 @@ server.listen(PORT, HOST, () => {
   console.log(`[admin] serving ${ROOT}`);
   console.log(`[admin] http://${HOST}:${PORT}/`);
   console.log(`[admin] proxying ${PROXY_PREFIXES.map((p) => `${p}/*`).join(", ")} -> ${API_BASE}`);
-  if (!REQUIRE_SECURE) console.log("[admin] TLS validation against the backend is DISABLED (set API_REQUIRE_SECURE=1 to enforce)");
+  if (!REQUIRE_SECURE) {
+    console.warn(
+      "[admin] WARNING: backend TLS certificate validation is DISABLED " +
+        "(API_REQUIRE_SECURE not set). Local development only — never expose this port.",
+    );
+  }
   if (STRIP_COOKIE_SECURE) console.log('[admin] "Secure" attribute is STRIPPED from Set-Cookie (set KEEP_COOKIE_SECURE=1 to keep it)');
 });

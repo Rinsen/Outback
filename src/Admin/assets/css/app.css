@@ -7,11 +7,6 @@ body {
 
 /* --- Grid (js/core/grid.js) ---------------------------------------------- */
 
-/* Rows are double-clicked to open a client; don't let that select text. */
-.grid table {
-  user-select: none;
-}
-
 .grid-sort-btn {
   background: none;
   border: 0;
@@ -54,6 +49,11 @@ body {
    on screen and the body scrolls instead of overflowing. */
 .modal-wide .modal-content {
   height: min(1000px, calc(100vh - 4rem));
+}
+
+/* TOTP secret input group (users 2FA tab) — capped width, no inline style. */
+.totp-secret-group {
+  max-width: 320px;
 }
 
 body {
@@ -129,6 +129,25 @@ body {
     height: calc(100vh - var(--topnav-height));
     overflow-y: auto;
   }
+}
+
+/* --- Dashboard stat cards (index.html) ---------------------------------- */
+
+/* The count boxes are anchors styled as cards: keep the card look, read as
+   links, and lift slightly on hover/focus. */
+a.stat-card {
+  color: inherit;
+  text-decoration: none;
+  transition: box-shadow 0.15s ease-in-out, transform 0.15s ease-in-out;
+}
+
+a.stat-card:hover,
+a.stat-card:focus-visible {
+  color: inherit;
+  text-decoration: none;
+  transform: translateY(-1px);
+  /* !important: overrides Bootstrap's .shadow-sm, which is also !important. */
+  box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.1) !important;
 }
 
 /* --- Sidebar as an off-canvas drawer on small screens ------------------- */

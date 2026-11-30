@@ -16,12 +16,19 @@
 
 import { escapeHtml } from "./ui.js";
 
-/** Fills `target` with a string (as HTML) or a DOM node. */
+/** Fills `target` with a DOM node (preferred) or plain text.
+ *  Safe by default: strings are inserted as text, never parsed as HTML. */
 function setContent(target, content) {
-  target.innerHTML = "";
+  target.replaceChildren();
   if (content == null) return;
-  if (typeof content === "string") target.innerHTML = content;
-  else target.appendChild(content);
+  if (content instanceof Node) target.appendChild(content);
+  else target.textContent = String(content);
+}
+
+/** Fills `target` with trusted static HTML.
+ *  Callers MUST escape every dynamic value before calling this. */
+function setHtmlContent(target, html) {
+  target.innerHTML = html;
 }
 
 /** A thin wrapper around a Bootstrap modal. */
@@ -29,8 +36,8 @@ export class Modal {
   /**
    * @param {object} [options]
    * @param {string|HTMLElement} [options.title] Modal title (strings are escaped).
-   * @param {string|HTMLElement} [options.body]
-   * @param {string|HTMLElement} [options.footer]
+   * @param {string|HTMLElement} [options.body] Trusted static HTML (strings) or a DOM node.
+   * @param {string|HTMLElement} [options.footer] Trusted static HTML (strings) or a DOM node.
    * @param {boolean} [options.large=false] Uses modal-lg.
    * @param {boolean} [options.wide=false] Uses modal-wide (50% wider than modal-lg).
    * @param {function(): void} [options.onHidden] Fires after the modal is fully hidden.
@@ -75,14 +82,16 @@ export class Modal {
     this.titleEl.innerHTML = typeof title === "string" ? escapeHtml(title) : title;
   }
 
-  /** @param {string|HTMLElement} body */
+  /** @param {string|HTMLElement} body Trusted static HTML (strings) or a DOM node. */
   setBody(body) {
-    setContent(this.bodyEl, body);
+    if (typeof body === "string") setHtmlContent(this.bodyEl, body);
+    else setContent(this.bodyEl, body);
   }
 
-  /** @param {string|HTMLElement} footer */
+  /** @param {string|HTMLElement} footer Trusted static HTML (strings) or a DOM node. */
   setFooter(footer) {
-    setContent(this.footerEl, footer);
+    if (typeof footer === "string") setHtmlContent(this.footerEl, footer);
+    else setContent(this.footerEl, footer);
   }
 
   show() {

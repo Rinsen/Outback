@@ -204,6 +204,9 @@ export class ListEditor {
       input.value = value ?? "";
     }
     input.dataset.field = field.key;
+    // Accessible name: the field label (the visible <label> above is not
+    // associated with the input, so give the input its own name).
+    input.setAttribute("aria-label", field.label);
     return input;
   }
 

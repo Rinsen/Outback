@@ -29,7 +29,7 @@ export const PAGES = [
  */
 export function signIn() {
   window.location.assign(
-    `/Identity/Login?returnUrl=${encodeURIComponent(window.location.href)}`,
+    `/Identity/Login?returnUrl=${encodeURIComponent(window.location.pathname + window.location.search)}`,
   );
 }
 

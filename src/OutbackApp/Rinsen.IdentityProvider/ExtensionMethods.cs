@@ -29,6 +29,7 @@ public static class ExtensionMethods
 
         services.AddScoped<IIdentityService, IdentityService>();
         services.AddScoped<IUserService, UserService>();
+        services.AddScoped<IUserActivityService, UserActivityService>();
         services.AddScoped<PasswordHashGenerator>();
         services.AddScoped<ILocalAccountService, LocalAccountService>();
         services.AddScoped<ILoginService, LoginService>();

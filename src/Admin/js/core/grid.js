@@ -8,7 +8,7 @@
 //   const grid = new Grid(container, {
 //     columns: [
 //       { key: "name", label: "Name" },
-//       { key: "active", label: "Status", render: (v) => boolBadge(v) },
+//       { key: "active", label: "Status", render: (v) => boolBadge(v), rawHtml: true },
 //       { key: "scopes", label: "Scopes", sortValue: (r) => r.scopes?.length ?? 0 },
 //     ],
 //     selectable: true,
@@ -17,6 +17,7 @@
 //     pageSizes: [10, 25, 50],
 //     emptyMessage: "No clients yet.",
 //     onSelectionChange: (selected) => {},
+//     onRowOpen: (row) => openDetails(row),
 //   });
 //   grid.setData(rows);
 //   grid.getSelected();
@@ -27,8 +28,13 @@ import { escapeHtml } from "./ui.js";
  * @typedef {object} GridColumn
  * @property {string} key Property of the row to display (dot notation ok).
  * @property {string} [label] Header text (defaults to the key).
- * @property {function(*, object): string} [render] Returns HTML for the cell.
- *   The default renders the value as escaped text ("—" when null/undefined).
+ * @property {function(*, object): string|Node} [render] Returns the cell
+ *   content. Plain strings are inserted as text (safe by default); return a
+ *   DOM `Node` for markup, or set `rawHtml: true` to return HTML (the renderer
+ *   is then responsible for escaping). The default renders the value as text
+ *   ("—" when null/undefined).
+ * @property {boolean} [rawHtml=false] Treat `render` output as trusted HTML.
+ *   Set only for renderers that emit markup (badges, `<code>`, …).
  * @property {boolean} [sortable=true]
  * @property {function(object): *} [sortValue] Value used for sorting.
  *   Defaults to the column value; use for computed keys (e.g. item counts).
@@ -41,10 +47,16 @@ import { escapeHtml } from "./ui.js";
  * @property {boolean} [selectable=false] Show a checkbox column.
  * @property {function(object): string} [rowKey] Identity used to keep the
  *   selection stable across setData() calls (e.g. (row) => row.id).
+ * @property {function(object): string} [rowLabel] Accessible identity for a
+ *   row, used in the selection checkbox's aria-label. Defaults to the row's
+ *   email, then name, then "row".
  * @property {number} [pageSize=10]
  * @property {number[]} [pageSizes=[10, 25, 50]]
  * @property {string} [emptyMessage="No data."]
  * @property {function(object[]): void} [onSelectionChange]
+ * @property {function(object): void} [onRowOpen] Called when a row is
+ *   activated (double-click, or Enter/Space while the row is focused). When
+ *   set, rows are focusable and keyboard-activatable.
  * @property {string} [sortKey] Initial sort column.
  * @property {"asc"|"desc"} [sortDir="asc"]
  */
@@ -98,11 +110,15 @@ export class Grid {
     this.selectable = !!options.selectable;
     /** @type {((row: object) => string) | null} */
     this.rowKey = options.rowKey || null;
+    /** @type {((row: object) => string) | null} */
+    this.rowLabel = options.rowLabel || null;
     this.pageSize = options.pageSize || 10;
     this.pageSizes = options.pageSizes || [10, 25, 50];
     this.emptyMessage = options.emptyMessage || "No data.";
     /** @type {((selected: object[]) => void) | null} */
     this.onSelectionChange = options.onSelectionChange || null;
+    /** @type {((row: object) => void) | null} */
+    this.onRowOpen = options.onRowOpen || null;
 
     this.sortKey = options.sortKey || null;
     this.sortDir = options.sortDir || "asc";
@@ -233,18 +249,24 @@ export class Grid {
     return this.rows.filter((row) => this.selected.has(row));
   }
 
-  /** Clears the selection. */
+  /** Clears the selection, updating the visible rows in place (no rebuild). */
   clearSelection() {
     if (!this.selected.size) return;
     this.selected = new Set();
-    this.render();
+    for (const [row, tr] of this.rowEls) {
+      tr.classList.remove("grid-row-selected");
+      const box = tr.querySelector(".grid-check-cell input");
+      if (box) box.checked = false;
+    }
+    this.#updateSelectAll();
+    this.#fireSelectionChange();
   }
 
   /** Re-renders the table, header arrows and pagination. */
   render() {
     const colCount = this.columns.length + (this.selectable ? 1 : 0);
     const tbody = this.tbodyEl;
-    tbody.innerHTML = "";
+    tbody.replaceChildren();
     this.rowEls = new Map();
 
     if (this.loading) {
@@ -261,11 +283,15 @@ export class Grid {
           ${escapeHtml(this.emptyMessage)}
         </td></tr>`;
     } else {
+      // Build the page in a fragment and insert it once: a single DOM
+      // mutation + reflow instead of one per row.
+      const frag = document.createDocumentFragment();
       for (const row of this.#pageRows()) {
         const tr = this.#renderRow(row);
         this.rowEls.set(row, tr);
-        tbody.appendChild(tr);
+        frag.appendChild(tr);
       }
+      tbody.appendChild(frag);
     }
 
     this.#renderHeader();
@@ -292,6 +318,28 @@ export class Grid {
     const isSelected = this.selected.has(row);
     if (isSelected) tr.classList.add("grid-row-selected");
 
+    if (this.onRowOpen) {
+      tr.tabIndex = 0;
+      // Accessible name: the first column's value (usually the name/ID).
+      const first = this.columns[0];
+      if (first) {
+        const name = getValue(row, first.key);
+        if (name != null && name !== "") tr.setAttribute("aria-label", String(name));
+      }
+      tr.addEventListener("dblclick", (event) => {
+        // The checkbox cell is excluded so selection clicks never open a row.
+        if (event.target.closest(".grid-check-cell")) return;
+        this.#openRow(row);
+      });
+      tr.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        // Let the checkbox keep its native Space/Enter behavior.
+        if (event.target.closest(".grid-check-cell")) return;
+        event.preventDefault();
+        this.#openRow(row);
+      });
+    }
+
     if (this.selectable) {
       const td = document.createElement("td");
       td.className = "grid-check-cell";
@@ -299,7 +347,12 @@ export class Grid {
       box.type = "checkbox";
       box.className = "form-check-input";
       box.checked = isSelected;
-      box.setAttribute("aria-label", "Select row");
+      // Distinct accessible name per row: the row's identity (email/name),
+      // or a custom rowLabel() if the page supplies one.
+      const identity = this.rowLabel
+        ? this.rowLabel(row)
+        : getValue(row, "email") ?? getValue(row, "name") ?? "row";
+      box.setAttribute("aria-label", `Select ${escapeHtml(String(identity))}`);
       box.addEventListener("change", () => {
         if (box.checked) this.selected.add(row);
         else this.selected.delete(row);
@@ -314,9 +367,18 @@ export class Grid {
     for (const column of this.columns) {
       const td = document.createElement("td");
       const value = getValue(row, column.key);
-      td.innerHTML = column.render
-        ? column.render(value, row)
-        : escapeHtml(value ?? "—");
+      if (column.render) {
+        const out = column.render(value, row);
+        if (out instanceof Node) {
+          td.appendChild(out);
+        } else if (column.rawHtml) {
+          td.innerHTML = String(out); // opt-in: renderer owns escaping
+        } else {
+          td.textContent = String(out); // default: safe
+        }
+      } else {
+        td.textContent = value ?? "—";
+      }
       tr.appendChild(td);
     }
     return tr;
@@ -387,6 +449,15 @@ export class Grid {
     }
     this.page = 1;
     this.render();
+  }
+
+  /** Activates a row (double-click or Enter/Space). No-op if no onRowOpen. */
+  #openRow(row) {
+    if (!this.onRowOpen) return;
+    // Open-on-activate used to rely on `user-select: none`; now clear any
+    // text selection so double-clicking a row doesn't leave one behind.
+    window.getSelection()?.removeAllRanges();
+    this.onRowOpen(row);
   }
 
   #selectPage(on) {

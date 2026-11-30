@@ -1,10 +1,12 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Rinsen.IdentityProvider;
 using Rinsen.Outback.App.Models;
 
@@ -17,11 +19,13 @@ namespace Rinsen.Outback.App.ApiControllers;
 public class UserController : Controller
 {
     private readonly IUserService _userService;
+    private readonly IUserActivityService _userActivityService;
     private readonly IdentityOptions _identityOptions;
 
-    public UserController(IUserService userService, IdentityOptions identityOptions)
+    public UserController(IUserService userService, IUserActivityService userActivityService, IdentityOptions identityOptions)
     {
         _userService = userService;
+        _userActivityService = userActivityService;
         _identityOptions = identityOptions;
     }
 
@@ -33,6 +37,16 @@ public class UserController : Controller
     public async Task<ActionResult<List<User>>> GetAll()
     {
         return await _userService.GetAllAsync();
+    }
+
+    [HttpGet("Count")]
+    [EndpointDescription("Get the number of users")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    public async Task<ActionResult<int>> GetCount()
+    {
+        return Ok(await _userService.CountAsync());
     }
 
     [HttpGet("{id}")]
@@ -89,11 +103,13 @@ public class UserController : Controller
     }
 
     [HttpPost("{id}/Totp/Enable")]
-    [EndpointDescription("Enable TOTP two-factor authentication for a user and return the base32 secret")]
+    [EndpointDescription("Enable TOTP two-factor authentication for a user and return the base32 secret (revealed only once)")]
+    [EnableRateLimiting(RateLimitingPolicies.Credentials)]
     [ProducesResponseType(200)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
     [ProducesResponseType(404)]
+    [ProducesResponseType(409)]
     public async Task<ActionResult<EnableTotpResult>> EnableTotp(Guid id)
     {
         var secret = await _userService.EnableTotpAsync(id);
@@ -101,8 +117,23 @@ public class UserController : Controller
         return Ok(new EnableTotpResult { Secret = secret, Issuer = _identityOptions.TotpIssuer });
     }
 
+    [HttpPost("{id}/Totp/Rotate")]
+    [EndpointDescription("Rotate the user's TOTP secret: issue a fresh secret (revealed once) and invalidate the previous one")]
+    [EnableRateLimiting(RateLimitingPolicies.Credentials)]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    public async Task<ActionResult<EnableTotpResult>> RotateTotp(Guid id)
+    {
+        var secret = await _userService.RotateTotpAsync(id);
+
+        return Ok(new EnableTotpResult { Secret = secret, Issuer = _identityOptions.TotpIssuer });
+    }
+
     [HttpPost("{id}/Totp/Disable")]
-    [EndpointDescription("Disable TOTP two-factor authentication for a user")]
+    [EndpointDescription("Disable TOTP two-factor authentication for a user (wipes the stored secret)")]
+    [EnableRateLimiting(RateLimitingPolicies.Credentials)]
     [ProducesResponseType(200)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
@@ -126,5 +157,111 @@ public class UserController : Controller
         await _userService.DeleteAsync(id);
 
         return Ok();
+    }
+
+    [HttpGet("{id}/Sessions")]
+    [EndpointDescription("Get a list of a user's active sessions")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    public async Task<ActionResult<List<UserSessionModel>>> GetSessions(Guid id)
+    {
+        var sessions = await _userActivityService.GetActiveSessionsAsync(id);
+
+        return Ok(sessions.Select(MapToUserSessionModel).ToList());
+    }
+
+    [HttpPost("{id}/Sessions/{sessionId}/Revoke")]
+    [EndpointDescription("Revoke one of a user's active sessions")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    public async Task<ActionResult> RevokeSession(Guid id, string sessionId)
+    {
+        await _userActivityService.RevokeSessionAsync(id, sessionId);
+
+        return Ok();
+    }
+
+    [HttpPost("{id}/Sessions/RevokeAll")]
+    [EndpointDescription("Revoke all of a user's active sessions")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    public async Task<ActionResult> RevokeAllSessions(Guid id)
+    {
+        await _userActivityService.RevokeAllSessionsAsync(id);
+
+        return Ok();
+    }
+
+    [HttpGet("{id}/Grants")]
+    [EndpointDescription("Get a list of a user's active grants across all grant kinds")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    public async Task<ActionResult<List<UserGrantModel>>> GetGrants(Guid id)
+    {
+        var grants = await _userActivityService.GetActiveGrantsAsync(id);
+
+        return Ok(grants.Select(MapToUserGrantModel).ToList());
+    }
+
+    [HttpPost("{id}/Grants/{kind}/{grantId}/Revoke")]
+    [EndpointDescription("Revoke one of a user's active grants of the given kind")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    public async Task<ActionResult> RevokeGrant(Guid id, string kind, int grantId)
+    {
+        await _userActivityService.RevokeGrantAsync(id, kind, grantId);
+
+        return Ok();
+    }
+
+    [HttpPost("{id}/Grants/RevokeAll")]
+    [EndpointDescription("Revoke all of a user's active grants across all grant kinds")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    public async Task<ActionResult> RevokeAllGrants(Guid id)
+    {
+        await _userActivityService.RevokeAllGrantsAsync(id);
+
+        return Ok();
+    }
+
+    private static UserSessionModel MapToUserSessionModel(Session session)
+    {
+        return new UserSessionModel
+        {
+            SessionId = session.SessionId,
+            IpAddress = session.IpAddress,
+            UserAgent = session.UserAgent,
+            Created = session.Created,
+            Updated = session.Updated,
+            Expires = session.Expires,
+        };
+    }
+
+    private static UserGrantModel MapToUserGrantModel(UserGrant grant)
+    {
+        return new UserGrantModel
+        {
+            Kind = grant.Kind,
+            GrantId = grant.GrantId,
+            ClientId = grant.ClientId,
+            ClientName = grant.ClientName,
+            Scope = grant.Scope,
+            Created = grant.Created,
+            Expires = grant.Expires,
+        };
     }
 }

@@ -40,6 +40,16 @@ public class ClientController : Controller
         return clients;
     }
 
+    [HttpGet("Count")]
+    [EndpointDescription("Get the number of clients")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    public async Task<ActionResult<int>> GetCount()
+    {
+        return Ok(await _clientService.CountAsync());
+    }
+
     [HttpGet("{id}")]
     [EndpointDescription("Get a specific client by id")]
     [ProducesResponseType(200)]

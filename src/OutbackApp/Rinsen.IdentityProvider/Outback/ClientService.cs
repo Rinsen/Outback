@@ -33,6 +33,13 @@ public class ClientService
             .AsSplitQuery().ToListAsync();
     }
 
+    public Task<int> CountAsync()
+    {
+        return _outbackDbContext.Clients
+            .Where(m => m.Deleted == null)
+            .CountAsync();
+    }
+
     public Task<OutbackClient?> GetClientAsync(string clientId)
     {
         return _outbackDbContext.Clients.Where(m => m.ClientId == clientId)
