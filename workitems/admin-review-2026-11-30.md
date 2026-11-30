@@ -406,9 +406,16 @@
   `frame-ancestors 'none'` covers `X-Frame-Options: DENY`. **Finding:** no `Content-Security-Policy` / `X-Frame-Options` / `Referrer-Policy` header is set anywhere today — not in the ASP.NET backend (grep `src/` clean), not in the dev server (`tools/static-server.mjs` sets only `content-type`/`content-length`), and there is no K8s/nginx config in the repo. The headers must be added at the backend or load-balancer layer before relying on the CSP.
 
 ### ADM-022 · [P3] MC-5 — Authorization on admin routes
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Check:** Verify each route checks the administrator claim server-side — especially `POST …/Password`, `POST …/Totp/Enable|Disable`, `…/Sessions/RevokeAll`. The UI's Admin column is display-only.
-- **Result:** _pending_
+- **Result:** ✅ Verified by code inspection (2026-11-30).
+  - **Policy:** `AdminsOnly` = `RequireClaim(RinsenClaimTypes.Administrator, "true")` (`Program.cs:76`, also `Startup.cs:69`; `RinsenClaimTypes.cs:5` → claim type `r_administrator`).
+  - **Claim issuance:** only at login, and only for DB-flagged admins — `LoginService.cs:266–271` adds the `r_administrator=true` claim iff the identity has the `Administrator` attribute.
+  - **Global baseline:** a global `AuthorizeFilter` requiring an authenticated user is added to every MVC action (`Program.cs:98–104`), so unannotated endpoints still require a session.
+  - **Controllers:** class-level `[Authorize(Policy = "AdminsOnly")]` on `UserController.cs:16`, `ClientController.cs:17`, `ScopeController.cs:13`, `RandomController.cs:10`, `AdminController.cs:17` (plus action-level at 34/48/71). No admin action carries `[AllowAnonymous]`.
+  - **The flagged routes specifically:** `POST {id}/Password` (`UserController.cs:80`), `POST {id}/Totp/Enable` (line 94), `POST {id}/Totp/Disable` (line 107), `POST {id}/Sessions/RevokeAll` (line 160), `POST {id}/Grants/RevokeAll` (line 200) — all inside the class-level `AdminsOnly` scope.
+  - **Non-admin endpoints:** `SessionController.cs:23–24` is `[HttpGet] [AllowAnonymous]` but read-only (session name/expiration/login-logout URLs — no state change); `NodeController.cs` is entirely commented out. The `Rinsen.Outback` assembly (registered via `ExtensionMethods.cs:57–62`) exposes `WellKnownController` (public OIDC metadata) and `OAuthController` (`oauth/authorize|token|device_authorization|userinfo`) — the IdP's public surface, not admin routes.
+  - **Self-protection:** `UserService.cs:118–122` throws `SelfProtectionException` if an admin tries to remove Administrator from their own account; remaining-admin count enforced via `CountAdministratorsAsync` (`IdentityAttributeStorage.cs:49–52,155`).
 
 ### ADM-023 · [P3] MC-6 — Client secret handling
 - **Status:** Open
