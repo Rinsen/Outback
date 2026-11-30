@@ -147,13 +147,13 @@
   ```
 
 ### ADM-006 · [P3] Dev server: warn loudly when TLS validation is disabled
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Location:** `src/Admin/tools/static-server.mjs` (`API_REQUIRE_SECURE` default off; `Set-Cookie` rewriting)
 - **Problem:** The proxy accepts **any** backend TLS certificate by default (MITM risk off-loopback) and strips `Secure` from the session cookie. Deliberate for local dev, but the dangerous default is silent.
 - **Acceptance criteria:**
-  - [ ] Startup prints a warning when `API_REQUIRE_SECURE` is not set
-  - [ ] Warning states: local development only, never expose the port
-  - [ ] README notes the flag
+  - [x] Startup prints a warning when `API_REQUIRE_SECURE` is not set — now `console.warn` (verified: prints to STDERR at startup; suppressed when `API_REQUIRE_SECURE=1`)
+  - [x] Warning states: local development only, never expose the port
+  - [x] README notes the flag — env-var table row + a dedicated "Security note" blockquote
 - **Fix:**
   ```js
   if (!requireSecure) {

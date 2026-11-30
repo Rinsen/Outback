@@ -55,8 +55,15 @@ both apps behind one origin. No CORS configuration is needed.
 | `PORT`               | `8123`                     | Port to listen on. |
 | `HOST`               | `127.0.0.1`                | Interface to bind. |
 | `API_BASE`           | `https://localhost:56399`  | Backend base URL for the proxy. |
-| `API_REQUIRE_SECURE` | *(unset)*                  | Set to `1` to enforce TLS certificate validation on the backend connection. Skipped by default because the backend uses the self-signed ASP.NET development certificate, which Node does not trust. |
+| `API_REQUIRE_SECURE` | *(unset)*                  | Set to `1` to enforce TLS certificate validation on the backend connection. Skipped by default because the backend uses the self-signed ASP.NET development certificate, which Node does not trust. **Local development only — never expose this port** (see warning below). |
 | `KEEP_COOKIE_SECURE` | *(unset)*                  | Set to `1` to keep the `Secure` attribute on `Set-Cookie` headers. Stripped by default because the frontend is plain HTTP and the browser would otherwise refuse to store the session cookie on non-localhost hosts. |
+
+> **Security note:** with `API_REQUIRE_SECURE` unset, the dev server accepts
+> **any** backend TLS certificate (MITM risk) and strips `Secure` from the
+> session cookie. This is deliberate for local development against the
+> self-signed ASP.NET development certificate, but it is **local development
+> only — never expose this port**. The server prints a `WARNING` at startup
+> when `API_REQUIRE_SECURE` is not set.
 
 ## Signing in / out
 
