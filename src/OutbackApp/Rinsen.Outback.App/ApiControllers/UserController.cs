@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
+using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -17,11 +18,13 @@ namespace Rinsen.Outback.App.ApiControllers;
 public class UserController : Controller
 {
     private readonly IUserService _userService;
+    private readonly IUserActivityService _userActivityService;
     private readonly IdentityOptions _identityOptions;
 
-    public UserController(IUserService userService, IdentityOptions identityOptions)
+    public UserController(IUserService userService, IUserActivityService userActivityService, IdentityOptions identityOptions)
     {
         _userService = userService;
+        _userActivityService = userActivityService;
         _identityOptions = identityOptions;
     }
 
@@ -126,5 +129,111 @@ public class UserController : Controller
         await _userService.DeleteAsync(id);
 
         return Ok();
+    }
+
+    [HttpGet("{id}/Sessions")]
+    [EndpointDescription("Get a list of a user's active sessions")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    public async Task<ActionResult<List<UserSessionModel>>> GetSessions(Guid id)
+    {
+        var sessions = await _userActivityService.GetActiveSessionsAsync(id);
+
+        return Ok(sessions.Select(MapToUserSessionModel).ToList());
+    }
+
+    [HttpPost("{id}/Sessions/{sessionId}/Revoke")]
+    [EndpointDescription("Revoke one of a user's active sessions")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    public async Task<ActionResult> RevokeSession(Guid id, string sessionId)
+    {
+        await _userActivityService.RevokeSessionAsync(id, sessionId);
+
+        return Ok();
+    }
+
+    [HttpPost("{id}/Sessions/RevokeAll")]
+    [EndpointDescription("Revoke all of a user's active sessions")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    public async Task<ActionResult> RevokeAllSessions(Guid id)
+    {
+        await _userActivityService.RevokeAllSessionsAsync(id);
+
+        return Ok();
+    }
+
+    [HttpGet("{id}/Grants")]
+    [EndpointDescription("Get a list of a user's active grants across all grant kinds")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    public async Task<ActionResult<List<UserGrantModel>>> GetGrants(Guid id)
+    {
+        var grants = await _userActivityService.GetActiveGrantsAsync(id);
+
+        return Ok(grants.Select(MapToUserGrantModel).ToList());
+    }
+
+    [HttpPost("{id}/Grants/{kind}/{grantId}/Revoke")]
+    [EndpointDescription("Revoke one of a user's active grants of the given kind")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(400)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    public async Task<ActionResult> RevokeGrant(Guid id, string kind, int grantId)
+    {
+        await _userActivityService.RevokeGrantAsync(id, kind, grantId);
+
+        return Ok();
+    }
+
+    [HttpPost("{id}/Grants/RevokeAll")]
+    [EndpointDescription("Revoke all of a user's active grants across all grant kinds")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    public async Task<ActionResult> RevokeAllGrants(Guid id)
+    {
+        await _userActivityService.RevokeAllGrantsAsync(id);
+
+        return Ok();
+    }
+
+    private static UserSessionModel MapToUserSessionModel(Session session)
+    {
+        return new UserSessionModel
+        {
+            SessionId = session.SessionId,
+            IpAddress = session.IpAddress,
+            UserAgent = session.UserAgent,
+            Created = session.Created,
+            Updated = session.Updated,
+            Expires = session.Expires,
+        };
+    }
+
+    private static UserGrantModel MapToUserGrantModel(UserGrant grant)
+    {
+        return new UserGrantModel
+        {
+            Kind = grant.Kind,
+            GrantId = grant.GrantId,
+            ClientId = grant.ClientId,
+            ClientName = grant.ClientName,
+            Scope = grant.Scope,
+            Created = grant.Created,
+            Expires = grant.Expires,
+        };
     }
 }

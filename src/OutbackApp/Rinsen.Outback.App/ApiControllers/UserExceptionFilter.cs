@@ -1,3 +1,4 @@
+using System;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using Rinsen.IdentityProvider;
@@ -29,6 +30,19 @@ public class UserExceptionFilter : IExceptionFilter
 
             case UserNotFoundException userNotFound:
                 context.Result = new NotFoundObjectResult(new { detail = userNotFound.Message });
+                context.ExceptionHandled = true;
+                break;
+
+            case ActivityItemNotFoundException activityItemNotFound:
+                // A session/grant that is not found — or that belongs to a
+                // different user — is reported identically so the API does not
+                // reveal whether the item exists for another identity.
+                context.Result = new NotFoundObjectResult(new { detail = activityItemNotFound.Message });
+                context.ExceptionHandled = true;
+                break;
+
+            case ArgumentException argument:
+                context.Result = new BadRequestObjectResult(new { detail = argument.Message });
                 context.ExceptionHandled = true;
                 break;
 

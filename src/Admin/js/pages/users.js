@@ -3,11 +3,15 @@
 // Users: a grid of all Outback users (identity + its 1:1 local account) with
 // a toolbar above it. Grid (Name, Email, Phone, Login ID, Admin, 2FA, Status),
 // loading/error states, a Refresh button, and selection-driven
-// Update / Reset password / Enable 2FA / Disable 2FA / Delete enablement.
+// Update / Delete enablement.
 // Double-click a row to open the user (the Update modal).
-// "New user" create modal (no Login ID — it is set to the email server-side),
-// a Reset password modal, an Enable 2FA modal that shows the one-time TOTP
-// secret, a Disable 2FA confirmation, and a Delete confirmation (soft delete).
+// "New user" create modal (no Login ID — it is set to the email server-side)
+// and a Delete confirmation (soft delete).
+// The Update modal is tabbed (General / Sessions / Grants / Password / 2FA):
+// General edits the user; Sessions and Grants list the user's active sessions
+// and grants with per-row Revoke and Revoke-all (confirmed) actions; Password
+// resets the user's password; 2FA enables (showing the one-time TOTP secret +
+// QR code) or disables the user's TOTP.
 
 import {
   getUser,
@@ -17,6 +21,12 @@ import {
   postUserIdPassword,
   postUserIdTotpEnable,
   postUserIdTotpDisable,
+  getUserIdSessions,
+  postUserIdSessionsSessionIdRevoke,
+  postUserIdSessionsRevokeAll,
+  getUserIdGrants,
+  postUserIdGrantsKindGrantIdRevoke,
+  postUserIdGrantsRevokeAll,
 } from "../api/outback.js";
 import { Grid } from "../core/grid.js";
 import { Modal } from "../core/modal.js";
@@ -111,16 +121,12 @@ grid.tbodyEl.addEventListener("dblclick", (event) => {
 // --- Selection-driven button enablement -------------------------------------
 
 /**
- * Enables the single-user actions (Update, Reset password, Enable/Disable 2FA)
- * when exactly one row is selected, and Delete when one or more are selected.
- * Enable/Disable 2FA additionally respect the selected user's current 2FA state.
+ * Enables Update when exactly one row is selected, and Delete when one or more
+ * are selected. (Password reset and 2FA live in the Update modal's tabs.)
  */
 function updateSelectionButtons(selected) {
   const one = selected.length === 1 ? selected[0] : null;
   toolbar.setButtonDisabled("update", !one);
-  toolbar.setButtonDisabled("reset-password", !one);
-  toolbar.setButtonDisabled("enable-2fa", !one || !!one.twoFactorTotpEnabled);
-  toolbar.setButtonDisabled("disable-2fa", !one || !one.twoFactorTotpEnabled);
   toolbar.setButtonDisabled("delete", selected.length < 1);
   toolbar.setButtonLabel(
     "delete",
@@ -145,24 +151,6 @@ toolbar.addButton({
     if (selected.length !== 1) return;
     openUpdateModal(selected[0]);
   },
-});
-toolbar.addButton({
-  id: "reset-password",
-  label: "Reset password",
-  disabled: true,
-  onClick: () => openResetPasswordModal(),
-});
-toolbar.addButton({
-  id: "enable-2fa",
-  label: "Enable 2FA",
-  disabled: true,
-  onClick: () => openEnableTotpModal(),
-});
-toolbar.addButton({
-  id: "disable-2fa",
-  label: "Disable 2FA",
-  disabled: true,
-  onClick: () => openDisableTotpModal(),
 });
 toolbar.addButton({
   id: "delete",
@@ -332,37 +320,121 @@ updateForm.className = "needs-validation";
 updateForm.noValidate = true;
 updateForm.innerHTML = `
   <div class="alert alert-danger d-none" role="alert"></div>
-  <div class="row g-3">
-    <div class="col-md-6">
-      <label class="form-label" for="update-given-name">Given name</label>
-      <input class="form-control" id="update-given-name" name="givenName" required>
-      <div class="invalid-feedback">A given name is required.</div>
-    </div>
-    <div class="col-md-6">
-      <label class="form-label" for="update-surname">Surname</label>
-      <input class="form-control" id="update-surname" name="surname" required>
-      <div class="invalid-feedback">A surname is required.</div>
-    </div>
-    <div class="col-md-6">
-      <label class="form-label" for="update-email">Email</label>
-      <input type="email" class="form-control" id="update-email" name="email" required>
-      <div class="invalid-feedback">A valid email is required.</div>
-    </div>
-    <div class="col-md-6">
-      <label class="form-label" for="update-phone">Phone</label>
-      <input class="form-control" id="update-phone" name="phoneNumber">
-    </div>
-    <div class="col-12">
-      <div class="form-check form-switch">
-        <input class="form-check-input" type="checkbox" id="update-admin" name="isAdministrator">
-        <label class="form-check-label" for="update-admin">Administrator</label>
+  <ul class="nav nav-tabs" role="tablist">
+    <li class="nav-item" role="presentation">
+      <button class="nav-link active" data-bs-toggle="tab" data-bs-target="#update-tab-general" type="button" role="tab">General</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" data-bs-toggle="tab" data-bs-target="#update-tab-sessions" type="button" role="tab">Sessions</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" data-bs-toggle="tab" data-bs-target="#update-tab-grants" type="button" role="tab">Grants</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" data-bs-toggle="tab" data-bs-target="#update-tab-password" type="button" role="tab">Password</button>
+    </li>
+    <li class="nav-item" role="presentation">
+      <button class="nav-link" data-bs-toggle="tab" data-bs-target="#update-tab-totp" type="button" role="tab">2FA</button>
+    </li>
+  </ul>
+  <div class="tab-content pt-3">
+    <div class="tab-pane fade show active" id="update-tab-general" role="tabpanel">
+      <div class="row g-3">
+        <div class="col-md-6">
+          <label class="form-label" for="update-given-name">Given name</label>
+          <input class="form-control" id="update-given-name" name="givenName" required>
+          <div class="invalid-feedback">A given name is required.</div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="update-surname">Surname</label>
+          <input class="form-control" id="update-surname" name="surname" required>
+          <div class="invalid-feedback">A surname is required.</div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="update-email">Email</label>
+          <input type="email" class="form-control" id="update-email" name="email" required>
+          <div class="invalid-feedback">A valid email is required.</div>
+        </div>
+        <div class="col-md-6">
+          <label class="form-label" for="update-phone">Phone</label>
+          <input class="form-control" id="update-phone" name="phoneNumber">
+        </div>
+        <div class="col-12">
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" id="update-admin" name="isAdministrator">
+            <label class="form-check-label" for="update-admin">Administrator</label>
+          </div>
+        </div>
+        <div class="col-12">
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" id="update-disabled" name="isDisabled">
+            <label class="form-check-label" for="update-disabled">Disabled</label>
+          </div>
+        </div>
       </div>
     </div>
-    <div class="col-12">
-      <div class="form-check form-switch">
-        <input class="form-check-input" type="checkbox" id="update-disabled" name="isDisabled">
-        <label class="form-check-label" for="update-disabled">Disabled</label>
+    <div class="tab-pane fade" id="update-tab-sessions" role="tabpanel">
+      <div class="d-flex justify-content-between align-items-center mb-2 gap-2">
+        <span class="text-secondary small">
+          Revoking a session signs that device out immediately.
+        </span>
+        <button type="button" class="btn btn-outline-danger btn-sm" id="update-revoke-all-sessions">Revoke all</button>
       </div>
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+          <thead>
+            <tr>
+              <th scope="col">IP address</th>
+              <th scope="col">User agent</th>
+              <th scope="col">Created</th>
+              <th scope="col">Expires</th>
+              <th scope="col" class="text-end">Action</th>
+            </tr>
+          </thead>
+          <tbody id="update-sessions-body"></tbody>
+        </table>
+      </div>
+      <p class="text-secondary small mt-2 mb-0 d-none" id="update-sessions-empty">No active sessions.</p>
+      <div class="alert alert-danger d-none mt-2 mb-0" id="update-sessions-error" role="alert"></div>
+    </div>
+    <div class="tab-pane fade" id="update-tab-grants" role="tabpanel">
+      <div class="d-flex justify-content-between align-items-center mb-2 gap-2">
+        <span class="text-secondary small">
+          Revoking a grant stops the client from using it.
+        </span>
+        <button type="button" class="btn btn-outline-danger btn-sm" id="update-revoke-all-grants">Revoke all</button>
+      </div>
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0">
+          <thead>
+            <tr>
+              <th scope="col">Kind</th>
+              <th scope="col">Client</th>
+              <th scope="col">Scope</th>
+              <th scope="col">Created</th>
+              <th scope="col">Expires</th>
+              <th scope="col" class="text-end">Action</th>
+            </tr>
+          </thead>
+          <tbody id="update-grants-body"></tbody>
+        </table>
+      </div>
+      <p class="text-secondary small mt-2 mb-0 d-none" id="update-grants-empty">No active grants.</p>
+      <div class="alert alert-danger d-none mt-2 mb-0" id="update-grants-error" role="alert"></div>
+    </div>
+    <div class="tab-pane fade" id="update-tab-password" role="tabpanel">
+      <p class="text-secondary small" id="update-password-target"></p>
+      <div class="alert alert-danger d-none" id="update-password-error" role="alert"></div>
+      <div class="alert alert-success d-none" id="update-password-success" role="alert"></div>
+      <div class="mb-2">
+        <label class="form-label" for="update-password">New password</label>
+        <input type="password" class="form-control" id="update-password" name="password">
+        <div class="invalid-feedback">A password is required.</div>
+      </div>
+      <button type="button" class="btn btn-primary" id="update-password-submit">Reset password</button>
+    </div>
+    <div class="tab-pane fade" id="update-tab-totp" role="tabpanel">
+      <div id="update-totp-content"></div>
     </div>
   </div>`;
 
@@ -372,18 +444,50 @@ const updateModal = new Modal({
   footer: `
     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
     <button type="submit" form="update-user-form" class="btn btn-primary">Save</button>`,
+  wide: true,
   onHidden: () => {
     updateForm.reset();
     updateForm.classList.remove("was-validated");
     setFormError(updateForm.querySelector(".alert"), null);
+    updateForm.querySelector("#update-sessions-body").innerHTML = "";
+    updateForm.querySelector("#update-grants-body").innerHTML = "";
+    // Password tab: clear the field, its feedback and any result alerts.
+    updateForm.querySelector("#update-password").classList.remove("is-invalid");
+    setFormError(updateForm.querySelector("#update-password-error"), null);
+    setFormError(updateForm.querySelector("#update-password-success"), null);
+    // 2FA tab: cleared here; re-rendered from the user's state on open.
+    updateForm.querySelector("#update-totp-content").innerHTML = "";
   },
 });
 
 const updateErrorEl = updateForm.querySelector(".alert");
 const updateSubmitEl = updateModal.footerEl.querySelector('button[type="submit"]');
+const sessionsBodyEl = updateForm.querySelector("#update-sessions-body");
+const grantsBodyEl = updateForm.querySelector("#update-grants-body");
+const sessionsEmptyEl = updateForm.querySelector("#update-sessions-empty");
+const grantsEmptyEl = updateForm.querySelector("#update-grants-empty");
+const sessionsErrorEl = updateForm.querySelector("#update-sessions-error");
+const grantsErrorEl = updateForm.querySelector("#update-grants-error");
+const revokeAllSessionsBtn = updateForm.querySelector("#update-revoke-all-sessions");
+const revokeAllGrantsBtn = updateForm.querySelector("#update-revoke-all-grants");
+const generalTabTrigger = updateForm.querySelector('[data-bs-target="#update-tab-general"]');
+// Password tab elements.
+const passwordInputEl = updateForm.querySelector("#update-password");
+const passwordTargetEl = updateForm.querySelector("#update-password-target");
+const passwordErrorEl = updateForm.querySelector("#update-password-error");
+const passwordSuccessEl = updateForm.querySelector("#update-password-success");
+const passwordSubmitEl = updateForm.querySelector("#update-password-submit");
+// 2FA tab elements.
+const totpContentEl = updateForm.querySelector("#update-totp-content");
 
 let updateRow = null;
 let updateBusy = false;
+/** Guards all session/grant revoke operations in the Update modal. */
+let activityBusy = false;
+/** Guards the Password tab reset operation. */
+let resetBusy = false;
+/** Guards the 2FA tab enable/disable operations. */
+let totpBusy = false;
 
 function fillUpdateForm(row) {
   const el = (name) => updateForm.elements[name];
@@ -395,6 +499,110 @@ function fillUpdateForm(row) {
   el("isDisabled").checked = !!row.isDisabled;
 }
 
+// --- Sessions & Grants tabs ---------------------------------------------------
+
+/** Formats an ISO date string from the API ("—" when absent or invalid). */
+function formatIso(value) {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
+}
+
+/** Human labels for the grant kind discriminator. */
+const GRANT_KIND_LABELS = {
+  code: "Authorization code",
+  refresh_token: "Refresh token",
+  device: "Device",
+  persisted: "Persisted",
+};
+
+/** Switches the Update modal back to the General tab (no-op if already there). */
+function resetToGeneralTab() {
+  bootstrap.Tab.getOrCreateInstance(generalTabTrigger).show();
+}
+
+/** Shows a spinner row while a tab's data is loading. */
+function setPaneLoading(bodyEl, colspan) {
+  bodyEl.innerHTML = `
+    <tr>
+      <td colspan="${colspan}" class="text-center text-secondary py-3">
+        <span class="spinner-border spinner-border-sm me-2" role="status"></span>Loading…
+      </td>
+    </tr>`;
+}
+
+/** Renders the Sessions tab table (or the empty state). */
+function renderSessions(sessions) {
+  revokeAllSessionsBtn.disabled = !sessions.length;
+  if (!sessions.length) {
+    sessionsBodyEl.innerHTML = "";
+    sessionsEmptyEl.classList.remove("d-none");
+    return;
+  }
+  sessionsEmptyEl.classList.add("d-none");
+  sessionsBodyEl.innerHTML = sessions
+    .map((s) => `
+      <tr>
+        <td>${escapeHtml(s.ipAddress || "—")}</td>
+        <td class="text-break">${escapeHtml(s.userAgent || "—")}</td>
+        <td>${formatIso(s.created)}</td>
+        <td>${formatIso(s.expires)}</td>
+        <td class="text-end">
+          <button type="button" class="btn btn-outline-danger btn-sm update-revoke-session"
+            data-session-id="${escapeHtml(s.sessionId)}">Revoke</button>
+        </td>
+      </tr>`)
+    .join("");
+}
+
+/** Renders the Grants tab table (or the empty state). */
+function renderGrants(grants) {
+  revokeAllGrantsBtn.disabled = !grants.length;
+  if (!grants.length) {
+    grantsBodyEl.innerHTML = "";
+    grantsEmptyEl.classList.remove("d-none");
+    return;
+  }
+  grantsEmptyEl.classList.add("d-none");
+  grantsBodyEl.innerHTML = grants
+    .map((g) => `
+      <tr>
+        <td><span class="badge text-bg-secondary">${escapeHtml(GRANT_KIND_LABELS[g.kind] || g.kind || "—")}</span></td>
+        <td>${escapeHtml(g.clientName || "—")}</td>
+        <td class="text-break"><code>${escapeHtml(g.scope || "—")}</code></td>
+        <td>${formatIso(g.created)}</td>
+        <td>${formatIso(g.expires)}</td>
+        <td class="text-end">
+          <button type="button" class="btn btn-outline-danger btn-sm update-revoke-grant"
+            data-kind="${escapeHtml(g.kind)}" data-grant-id="${escapeHtml(g.grantId)}">Revoke</button>
+        </td>
+      </tr>`)
+    .join("");
+}
+
+/**
+ * Loads the user's sessions and grants for the two tabs. Each tab degrades
+ * independently: a failure shows an inline error in that tab only.
+ */
+async function loadUserActivity(row) {
+  setPaneLoading(sessionsBodyEl, 5);
+  setPaneLoading(grantsBodyEl, 6);
+  const [sessionsResult, grantsResult] = await Promise.allSettled([
+    getUserIdSessions(row.identityId),
+    getUserIdGrants(row.identityId),
+  ]);
+  if (sessionsResult.status === "fulfilled") {
+    renderSessions(Array.isArray(sessionsResult.value) ? sessionsResult.value : []);
+  } else {
+    setFormError(sessionsErrorEl, sessionsResult.reason?.message || "Could not load sessions.");
+  }
+  if (grantsResult.status === "fulfilled") {
+    renderGrants(Array.isArray(grantsResult.value) ? grantsResult.value : []);
+  } else {
+    setFormError(grantsErrorEl, grantsResult.reason?.message || "Could not load grants.");
+  }
+}
+
 function openUpdateModal(row) {
   if (updateBusy) return;
   updateRow = row;
@@ -402,9 +610,170 @@ function openUpdateModal(row) {
   updateForm.reset();
   updateForm.classList.remove("was-validated");
   setFormError(updateErrorEl, null);
+  sessionsBodyEl.innerHTML = "";
+  grantsBodyEl.innerHTML = "";
+  setFormError(sessionsErrorEl, null);
+  setFormError(grantsErrorEl, null);
+  sessionsEmptyEl.classList.add("d-none");
+  grantsEmptyEl.classList.add("d-none");
+  // Password tab: fresh field, no result alerts.
+  passwordInputEl.classList.remove("is-invalid");
+  setFormError(passwordErrorEl, null);
+  setFormError(passwordSuccessEl, null);
+  passwordTargetEl.textContent = `Set a new password for ${row.email || fullName(row)}.`;
+  // 2FA tab: render from the user's current state.
+  renderTotpTab();
   updateModal.show();
   fillUpdateForm(row);
+  resetToGeneralTab();
+  loadUserActivity(row);
 }
+
+// --- Revoke actions -----------------------------------------------------------
+
+/** Removes the revoked session's row (and shows the empty state if it was the last). */
+function removeSessionRow(button) {
+  button.closest("tr")?.remove();
+  if (!sessionsBodyEl.querySelector("tr")) {
+    sessionsBodyEl.innerHTML = "";
+    sessionsEmptyEl.classList.remove("d-none");
+    revokeAllSessionsBtn.disabled = true;
+  }
+}
+
+/** Removes the revoked grant's row (and shows the empty state if it was the last). */
+function removeGrantRow(button) {
+  button.closest("tr")?.remove();
+  if (!grantsBodyEl.querySelector("tr")) {
+    grantsBodyEl.innerHTML = "";
+    grantsEmptyEl.classList.remove("d-none");
+    revokeAllGrantsBtn.disabled = true;
+  }
+}
+
+/** Per-row session revoke (event delegation — rows are re-rendered). */
+updateForm.addEventListener("click", async (event) => {
+  const button = event.target.closest("button.update-revoke-session");
+  if (!button || activityBusy || !updateRow) return;
+  const sessionId = button.dataset.sessionId;
+  if (!sessionId) return;
+  const rowLabel = button.closest("tr")?.children[0]?.textContent?.trim() || "session";
+  activityBusy = true;
+  button.disabled = true;
+  try {
+    await postUserIdSessionsSessionIdRevoke(updateRow.identityId, sessionId);
+    removeSessionRow(button);
+    toast(rowLabel, { variant: "success", title: "Session revoked." });
+  } catch (error) {
+    button.disabled = false;
+    toast(error?.message || "Could not revoke the session.", { variant: "danger" });
+  } finally {
+    activityBusy = false;
+  }
+});
+
+/** Per-row grant revoke (event delegation — rows are re-rendered). */
+updateForm.addEventListener("click", async (event) => {
+  const button = event.target.closest("button.update-revoke-grant");
+  if (!button || activityBusy || !updateRow) return;
+  const { kind, grantId } = button.dataset;
+  if (!kind || grantId == null) return;
+  const rowLabel = button.closest("tr")?.children[1]?.textContent?.trim() || "grant";
+  activityBusy = true;
+  button.disabled = true;
+  try {
+    await postUserIdGrantsKindGrantIdRevoke(updateRow.identityId, kind, grantId);
+    removeGrantRow(button);
+    toast(rowLabel, { variant: "success", title: "Grant revoked." });
+  } catch (error) {
+    button.disabled = false;
+    toast(error?.message || "Could not revoke the grant.", { variant: "danger" });
+  } finally {
+    activityBusy = false;
+  }
+});
+
+// --- Revoke all sessions ------------------------------------------------------
+
+const revokeAllSessionsModal = new Modal({
+  title: "Revoke all sessions",
+  body: `<p class="text-secondary small mb-0" id="revoke-all-sessions-target"></p>`,
+  footer: `
+    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+    <button type="button" class="btn btn-danger revoke-all-sessions-confirm">Revoke all</button>`,
+});
+
+const revokeAllSessionsTargetEl = revokeAllSessionsModal.bodyEl.querySelector("#revoke-all-sessions-target");
+const revokeAllSessionsConfirmEl = revokeAllSessionsModal.footerEl.querySelector(".revoke-all-sessions-confirm");
+
+revokeAllSessionsBtn.addEventListener("click", () => {
+  if (!updateRow) return;
+  revokeAllSessionsModal.setTitle(`Revoke all sessions — ${fullName(updateRow)}`);
+  revokeAllSessionsTargetEl.textContent = `Revoke all active sessions for ${updateRow.email || fullName(updateRow)}? They will be signed out immediately.`;
+  revokeAllSessionsModal.show();
+});
+
+revokeAllSessionsConfirmEl.addEventListener("click", async () => {
+  if (!updateRow || activityBusy) return;
+  activityBusy = true;
+  setButtonBusy(revokeAllSessionsConfirmEl, true, "Revoke all", "Revoking…");
+  try {
+    await postUserIdSessionsRevokeAll(updateRow.identityId);
+    revokeAllSessionsModal.hide();
+    sessionsBodyEl.innerHTML = "";
+    sessionsEmptyEl.classList.remove("d-none");
+    setFormError(sessionsErrorEl, null);
+    revokeAllSessionsBtn.disabled = true;
+    toast(updateRow.email || "user", { variant: "success", title: "All sessions revoked." });
+  } catch (error) {
+    revokeAllSessionsModal.hide();
+    toast(error?.message || "Could not revoke the sessions.", { variant: "danger" });
+  } finally {
+    activityBusy = false;
+    setButtonBusy(revokeAllSessionsConfirmEl, false, "Revoke all", "Revoking…");
+  }
+});
+
+// --- Revoke all grants --------------------------------------------------------
+
+const revokeAllGrantsModal = new Modal({
+  title: "Revoke all grants",
+  body: `<p class="text-secondary small mb-0" id="revoke-all-grants-target"></p>`,
+  footer: `
+    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+    <button type="button" class="btn btn-danger revoke-all-grants-confirm">Revoke all</button>`,
+});
+
+const revokeAllGrantsTargetEl = revokeAllGrantsModal.bodyEl.querySelector("#revoke-all-grants-target");
+const revokeAllGrantsConfirmEl = revokeAllGrantsModal.footerEl.querySelector(".revoke-all-grants-confirm");
+
+revokeAllGrantsBtn.addEventListener("click", () => {
+  if (!updateRow) return;
+  revokeAllGrantsModal.setTitle(`Revoke all grants — ${fullName(updateRow)}`);
+  revokeAllGrantsTargetEl.textContent = `Revoke all active grants for ${updateRow.email || fullName(updateRow)}? Clients will no longer be able to use them.`;
+  revokeAllGrantsModal.show();
+});
+
+revokeAllGrantsConfirmEl.addEventListener("click", async () => {
+  if (!updateRow || activityBusy) return;
+  activityBusy = true;
+  setButtonBusy(revokeAllGrantsConfirmEl, true, "Revoke all", "Revoking…");
+  try {
+    await postUserIdGrantsRevokeAll(updateRow.identityId);
+    revokeAllGrantsModal.hide();
+    grantsBodyEl.innerHTML = "";
+    grantsEmptyEl.classList.remove("d-none");
+    setFormError(grantsErrorEl, null);
+    revokeAllGrantsBtn.disabled = true;
+    toast(updateRow.email || "user", { variant: "success", title: "All grants revoked." });
+  } catch (error) {
+    revokeAllGrantsModal.hide();
+    toast(error?.message || "Could not revoke the grants.", { variant: "danger" });
+  } finally {
+    activityBusy = false;
+    setButtonBusy(revokeAllGrantsConfirmEl, false, "Revoke all", "Revoking…");
+  }
+});
 
 updateForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -438,105 +807,39 @@ updateForm.addEventListener("submit", async (event) => {
   }
 });
 
-// --- Reset password -----------------------------------------------------------
+// --- Password tab -------------------------------------------------------------
 
-const resetForm = document.createElement("form");
-resetForm.id = "reset-password-form";
-resetForm.className = "needs-validation";
-resetForm.noValidate = true;
-resetForm.innerHTML = `
-  <div class="alert alert-danger d-none" role="alert"></div>
-  <p class="text-secondary small mb-3" id="reset-password-target"></p>
-  <div class="mb-0">
-    <label class="form-label" for="reset-password">New password</label>
-    <input type="password" class="form-control" id="reset-password" name="password" required>
-    <div class="invalid-feedback">A password is required.</div>
-  </div>`;
-
-const resetModal = new Modal({
-  title: "Reset password",
-  body: resetForm,
-  footer: `
-    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-    <button type="submit" form="reset-password-form" class="btn btn-primary">Reset</button>`,
-  onHidden: () => {
-    resetForm.reset();
-    resetForm.classList.remove("was-validated");
-    setFormError(resetForm.querySelector(".alert"), null);
-  },
-});
-
-const resetErrorEl = resetForm.querySelector(".alert");
-const resetTargetEl = resetForm.querySelector("#reset-password-target");
-const resetSubmitEl = resetModal.footerEl.querySelector('button[type="submit"]');
-
-let resetRow = null;
-let resetBusy = false;
-
-function openResetPasswordModal() {
-  const selected = grid.getSelected();
-  if (selected.length !== 1) return;
-  resetRow = selected[0];
-  resetModal.setTitle(`Reset password — ${fullName(resetRow)}`);
-  resetTargetEl.textContent = `Set a new password for ${resetRow.email || fullName(resetRow)}.`;
-  resetForm.reset();
-  resetForm.classList.remove("was-validated");
-  setFormError(resetErrorEl, null);
-  resetModal.show();
-}
-
-resetForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  event.stopPropagation();
-  if (resetBusy) return;
-  if (!resetForm.checkValidity()) {
-    resetForm.classList.add("was-validated");
+passwordSubmitEl.addEventListener("click", async () => {
+  if (!updateRow || resetBusy) return;
+  const password = passwordInputEl.value;
+  if (!password) {
+    passwordInputEl.classList.add("is-invalid");
+    passwordInputEl.focus();
     return;
   }
-  if (!resetRow) return;
-  setFormError(resetErrorEl, null);
+  passwordInputEl.classList.remove("is-invalid");
+  setFormError(passwordErrorEl, null);
+  setFormError(passwordSuccessEl, null);
   resetBusy = true;
-  setButtonBusy(resetSubmitEl, true, "Reset", "Resetting…");
+  setButtonBusy(passwordSubmitEl, true, "Reset password", "Resetting…");
   try {
-    await postUserIdPassword(resetRow.identityId, {
-      password: resetForm.elements["password"].value,
-    });
-    resetModal.hide();
-    toast(resetRow.email || "user", { variant: "success", title: "Password reset." });
+    await postUserIdPassword(updateRow.identityId, { password });
+    passwordInputEl.value = "";
+    setFormError(
+      passwordSuccessEl,
+      "Password reset. The user can sign in with the new password.",
+    );
+    toast(updateRow.email || "user", { variant: "success", title: "Password reset." });
     loadUsers();
   } catch (error) {
-    setFormError(resetErrorEl, error?.message || "Could not reset the password.");
+    setFormError(passwordErrorEl, error?.message || "Could not reset the password.");
   } finally {
     resetBusy = false;
-    setButtonBusy(resetSubmitEl, false, "Reset", "Resetting…");
+    setButtonBusy(passwordSubmitEl, false, "Reset password", "Resetting…");
   }
 });
 
-// --- Enable 2FA ---------------------------------------------------------------
-
-const totpBodyEl = document.createElement("div");
-
-const totpModal = new Modal({
-  title: "Enable 2FA",
-  body: totpBodyEl,
-  footer: `
-    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-    <button type="button" class="btn btn-primary totp-enable-btn">Enable</button>`,
-});
-
-const totpEnableBtn = totpModal.footerEl.querySelector(".totp-enable-btn");
-
-let totpRow = null;
-let totpBusy = false;
-
-function totpConfirmHtml() {
-  return `
-    <p class="text-secondary small mb-0">
-      This generates a new TOTP secret for
-      <strong>${escapeHtml(fullName(totpRow))}</strong>.
-      The secret is shown only once — save it now (it is what your authenticator app needs).
-    </p>`;
-}
+// --- 2FA tab ------------------------------------------------------------------
 
 /**
  * Builds the standard `otpauth://` URI an authenticator app scans. The raw
@@ -594,87 +897,119 @@ function renderTotpQr(bodyEl, secret, issuer, row) {
   }
 }
 
-function openEnableTotpModal() {
-  const selected = grid.getSelected();
-  if (selected.length !== 1) return;
-  totpRow = selected[0];
-  totpModal.setTitle(`Enable 2FA — ${fullName(totpRow)}`);
-  totpBodyEl.innerHTML = totpConfirmHtml();
-  totpEnableBtn.style.display = "";
-  totpEnableBtn.disabled = false;
-  totpEnableBtn.textContent = "Enable";
-  totpModal.show();
-}
-
-totpEnableBtn.addEventListener("click", async () => {
-  if (!totpRow || totpBusy) return;
-  totpBusy = true;
-  setButtonBusy(totpEnableBtn, true, "Enable", "Enabling…");
-  try {
-    const result = await postUserIdTotpEnable(totpRow.identityId);
-    const secret = result?.secret || "";
-    totpBodyEl.innerHTML = totpSecretHtml(secret);
-    totpEnableBtn.style.display = "none";
-    renderTotpQr(totpBodyEl, secret, result?.issuer, totpRow);
-    totpBodyEl.querySelector(".totp-copy").addEventListener("click", async () => {
-      try {
-        await navigator.clipboard.writeText(secret);
-        toast("Secret copied to clipboard.", { variant: "success" });
-      } catch {
-        toast("Could not copy to clipboard.", { variant: "danger" });
-      }
-    });
-    loadUsers();
-  } catch (error) {
-    totpModal.hide();
-    toast(error?.message || "Could not enable 2FA.", { variant: "danger" });
-  } finally {
-    totpBusy = false;
-    setButtonBusy(totpEnableBtn, false, "Enable", "Enabling…");
+/**
+ * Paints the 2FA tab for a given view: "off" (enable prompt), "on" (disable
+ * prompt) or "confirm" (disable confirmation). The one-time secret view is
+ * painted directly by the enable handler.
+ */
+function paintTotpView(view) {
+  const name = updateRow ? updateRow.email || fullName(updateRow) : "user";
+  if (view === "on") {
+    totpContentEl.innerHTML = `
+      <div class="d-flex align-items-center gap-2 mb-3">
+        <span class="badge text-bg-success">2FA on</span>
+        <span class="text-secondary small">TOTP is enabled for this user.</span>
+      </div>
+      <div class="d-flex align-items-center gap-2">
+        <button type="button" class="btn btn-outline-danger" id="update-totp-disable">Disable 2FA</button>
+      </div>`;
+  } else if (view === "confirm") {
+    totpContentEl.innerHTML = `
+      <div class="d-flex align-items-center gap-2 mb-3">
+        <span class="badge text-bg-success">2FA on</span>
+      </div>
+      <p class="text-secondary small">
+        Remove TOTP from <strong>${escapeHtml(name)}</strong>? They will no longer
+        need a one-time code to sign in.
+      </p>
+      <div class="d-flex align-items-center gap-2">
+        <button type="button" class="btn btn-outline-secondary" id="update-totp-disable-cancel">Cancel</button>
+        <button type="button" class="btn btn-danger" id="update-totp-disable-confirm">Disable 2FA</button>
+      </div>`;
+  } else {
+    totpContentEl.innerHTML = `
+      <div class="d-flex align-items-center gap-2 mb-3">
+        <span class="badge text-bg-secondary">2FA off</span>
+        <span class="text-secondary small">TOTP is not enabled for this user.</span>
+      </div>
+      <p class="text-secondary small">
+        Enabling 2FA generates a new TOTP secret. The secret is shown only once —
+        save it now (it is what your authenticator app needs).
+      </p>
+      <div class="d-flex align-items-center gap-2">
+        <button type="button" class="btn btn-primary" id="update-totp-enable">Enable 2FA</button>
+      </div>`;
   }
-});
-
-// --- Disable 2FA --------------------------------------------------------------
-
-const disableTotpModal = new Modal({
-  title: "Disable 2FA",
-  body: `
-    <p class="text-secondary small mb-0" id="disable-totp-target"></p>`,
-  footer: `
-    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
-    <button type="button" class="btn btn-danger disable-totp-confirm">Disable</button>`,
-});
-
-const disableTotpTargetEl = disableTotpModal.bodyEl.querySelector("#disable-totp-target");
-const disableTotpConfirmEl = disableTotpModal.footerEl.querySelector(".disable-totp-confirm");
-
-let disableTotpRow = null;
-let disableTotpBusy = false;
-
-function openDisableTotpModal() {
-  const selected = grid.getSelected();
-  if (selected.length !== 1) return;
-  disableTotpRow = selected[0];
-  disableTotpModal.setTitle(`Disable 2FA — ${fullName(disableTotpRow)}`);
-  disableTotpTargetEl.textContent = `Remove TOTP from ${disableTotpRow.email || fullName(disableTotpRow)}?`;
-  disableTotpModal.show();
 }
 
-disableTotpConfirmEl.addEventListener("click", async () => {
-  if (!disableTotpRow || disableTotpBusy) return;
-  disableTotpBusy = true;
-  setButtonBusy(disableTotpConfirmEl, true, "Disable", "Disabling…");
-  try {
-    await postUserIdTotpDisable(disableTotpRow.identityId);
-    disableTotpModal.hide();
-    toast(disableTotpRow.email || "user", { variant: "success", title: "2FA disabled." });
-    loadUsers();
-  } catch (error) {
-    disableTotpModal.hide();
-    toast(error?.message || "Could not disable 2FA.", { variant: "danger" });
-  } finally {
-    disableTotpBusy = false;
-    setButtonBusy(disableTotpConfirmEl, false, "Disable", "Disabling…");
+/** Renders the 2FA tab from the user's current 2FA state. */
+function renderTotpTab() {
+  if (!updateRow) return;
+  paintTotpView(updateRow.twoFactorTotpEnabled ? "on" : "off");
+}
+
+updateForm.addEventListener("click", async (event) => {
+  // Enable 2FA: generate the one-time secret and show it (QR + text).
+  const enableBtn = event.target.closest("#update-totp-enable");
+  if (enableBtn && updateRow && !totpBusy) {
+    totpBusy = true;
+    setButtonBusy(enableBtn, true, "Enable 2FA", "Enabling…");
+    try {
+      const result = await postUserIdTotpEnable(updateRow.identityId);
+      const secret = result?.secret || "";
+      updateRow.twoFactorTotpEnabled = true;
+      totpContentEl.innerHTML = `
+        <div class="d-flex align-items-center gap-2 mb-3">
+          <span class="badge text-bg-success">2FA on</span>
+        </div>` + totpSecretHtml(secret);
+      renderTotpQr(totpContentEl, secret, result?.issuer, updateRow);
+      totpContentEl.querySelector(".totp-copy").addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(secret);
+          toast("Secret copied to clipboard.", { variant: "success" });
+        } catch {
+          toast("Could not copy to clipboard.", { variant: "danger" });
+        }
+      });
+      loadUsers();
+    } catch (error) {
+      setButtonBusy(enableBtn, false, "Enable 2FA", "Enabling…");
+      toast(error?.message || "Could not enable 2FA.", { variant: "danger" });
+    } finally {
+      totpBusy = false;
+    }
+    return;
+  }
+
+  // Disable 2FA: first click asks for confirmation.
+  if (event.target.closest("#update-totp-disable")) {
+    paintTotpView("confirm");
+    return;
+  }
+
+  // Cancel the disable confirmation.
+  if (event.target.closest("#update-totp-disable-cancel")) {
+    paintTotpView("on");
+    return;
+  }
+
+  // Confirm the disable.
+  const confirmBtn = event.target.closest("#update-totp-disable-confirm");
+  if (confirmBtn && updateRow && !totpBusy) {
+    totpBusy = true;
+    setButtonBusy(confirmBtn, true, "Disable 2FA", "Disabling…");
+    try {
+      await postUserIdTotpDisable(updateRow.identityId);
+      updateRow.twoFactorTotpEnabled = false;
+      paintTotpView("off");
+      toast(updateRow.email || "user", { variant: "success", title: "2FA disabled." });
+      loadUsers();
+    } catch (error) {
+      toast(error?.message || "Could not disable 2FA.", { variant: "danger" });
+    } finally {
+      totpBusy = false;
+      setButtonBusy(confirmBtn, false, "Disable 2FA", "Disabling…");
+    }
   }
 });
 
