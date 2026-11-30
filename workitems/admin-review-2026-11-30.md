@@ -453,9 +453,14 @@
   - **Recommendations (backend):** (1) add `[EnableRateLimiting(RateLimitingPolicies.Credentials)]` (or a dedicated admin policy) to the mutating `ApiControllers` endpoints, at minimum `POST {id}/Password` and `POST {id}/Totp/Enable|Disable`; (2) audit-log admin-path TOTP enable/disable and password resets with the acting admin's identity (note: `AuditLogItems` has no actor column today — the self-service path embeds it in `Details`); (3) keep the per-IP partitioner in mind behind load balancers — `X-Forwarded-For` is already trusted in-container (`Program.cs:80–87`).
 
 ### ADM-026 · [P3] MC-9 — Dev server exposure (pairs with ADM-006)
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Check:** Confirm `HOST` stays `127.0.0.1` in every environment that runs `npm start`; the TLS-validation-off default is only acceptable on loopback.
-- **Result:** _pending_
+- **Result:** ✅ Verified by code inspection (2026-11-30).
+  - **Loopback by default:** `src/Admin/tools/static-server.mjs:43` — `const HOST = process.env.HOST || "127.0.0.1";`, bound at line 238 (`server.listen(PORT, HOST, ...)`).
+  - **No non-loopback override anywhere:** `npm start` (`src/Admin/package.json:8`) is exactly `node tools/static-server.mjs` with no env; `grep` across the repo for `HOST` assignments in `*.{cs,json,yml,yaml,env,sh,ps1}` = no matches, so no CI/Aspire/docker config rebinds it. The Aspire AppHost (`src/Aspire/AspireOutback.AppHost/Program.cs:48–52`) runs `npm start` and injects only `PORT` + `OUTBACKAPP` — it never sets `HOST`, so the server still binds loopback. **Caveat:** it declares the endpoint external via `WithExternalHttpEndpoints()` (line 52); whether that is actually reachable off-loopback depends on the Aspire runtime (container port-mapping vs. the `127.0.0.1` bind), so treat the Aspire dashboard link as loopback-scoped unless verified at runtime.
+  - **TLS-validation-off default is gated:** `REQUIRE_SECURE = process.env.API_REQUIRE_SECURE === "1"` (line 45) drives `rejectUnauthorized: REQUIRE_SECURE` (line 170) — certificate validation is off by default (self-signed ASP.NET dev cert, Node doesn't trust it), but the server prints a loud startup warning when it is (lines 242–247): `WARNING: backend TLS certificate validation is DISABLED (API_REQUIRE_SECURE not set). Local development only — never expose this port.`
+  - **Scope:** the file header documents it as a *local development* server, and `src/Admin/README.md:192–198` states production serves the app same-origin behind a Kubernetes load balancer and that `tools/static-server.mjs` "is a local-development convenience only and is not part of the production path." The only exposure vector is an operator explicitly setting `HOST` to a non-loopback address — an active choice against the printed warning.
+  - **Verdict:** acceptable as-is. If it is ever run on a non-loopback interface, set `API_REQUIRE_SECURE=1` and put it behind TLS.
 
 ### ADM-027 · [P3] MC-10 — `window.ADMIN_API_BASE` hook
 - **Status:** Open
