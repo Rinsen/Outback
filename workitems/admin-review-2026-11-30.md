@@ -102,13 +102,13 @@
   ```
 
 ### ADM-004 · [P3] Mask the one-time TOTP secret after copy
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Location:** `src/Admin/js/pages/users.js`, `totpSecretHtml()` lines 861–878; enable handler lines 966–973
 - **Problem:** The one-time TOTP secret stays in the DOM (DevTools, screen-scraping, extensions) and in the system clipboard (readable by any app) indefinitely.
 - **Acceptance criteria:**
-  - [ ] After a successful copy, the `<code>` element shows a masked value and the Copy button is disabled
-  - [ ] Secret remains visible until copied (flow unchanged for manual entry)
-  - [ ] Modal `onHidden` wipes the 2FA tab content if a secret was shown
+  - [x] After a successful copy, the `<code>` element shows a masked value and the Copy button is disabled
+  - [x] Secret remains visible until copied (flow unchanged for manual entry)
+  - [x] Modal `onHidden` wipes the 2FA tab content if a secret was shown — the Update modal's `onHidden` already clears `#update-totp-content` (the element holding the secret) on every hide, so the secret is wiped from the DOM when the modal closes.
 - **Fix:**
   ```js
   totpContentEl.querySelector(".totp-copy").addEventListener("click", async (event) => {

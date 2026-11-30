@@ -964,9 +964,12 @@ updateForm.addEventListener("click", async (event) => {
           <span class="badge text-bg-success">2FA on</span>
         </div>` + totpSecretHtml(secret);
       renderTotpQr(totpContentEl, secret, result?.issuer, updateRow);
-      totpContentEl.querySelector(".totp-copy").addEventListener("click", async () => {
+      totpContentEl.querySelector(".totp-copy").addEventListener("click", async (event) => {
         try {
           await navigator.clipboard.writeText(secret);
+          event.currentTarget.disabled = true;
+          event.currentTarget.textContent = "Copied";
+          totpContentEl.querySelector("code").textContent = "•••••••••• (copied)";
           toast("Secret copied to clipboard.", { variant: "success" });
         } catch {
           toast("Could not copy to clipboard.", { variant: "danger" });
