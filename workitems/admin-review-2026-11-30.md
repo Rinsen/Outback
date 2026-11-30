@@ -348,13 +348,13 @@
   ```
 
 ### ADM-017 · [P3] Batch grid row rendering; skip no-op re-renders
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Location:** `src/Admin/js/core/grid.js` — `setData()`/render path: `tbody.innerHTML = ""` then re-create every row for the page
 - **Problem:** Sorting, paging and selection changes all re-create the full page of rows — a reflow + GC storm at large row counts, and it drops focus inside the table.
 - **Acceptance criteria:**
-  - [ ] Rows appended via a `DocumentFragment`
-  - [ ] Selection-only state changes do not rebuild the visible page
-  - [ ] Grid behavior unchanged (sort, page, select, empty state)
+  - [x] Rows appended via a `DocumentFragment` — `render()` now builds the page's rows into a `document.createDocumentFragment()` and inserts it with a single `tbody.appendChild(frag)`, so the page is one DOM mutation + reflow instead of one per row.
+  - [x] Selection-only state changes do not rebuild the visible page — the checkbox `change` handler and `#selectPage` already updated rows in place; `clearSelection()` was the remaining offender (it called `render()`). It now clears the `grid-row-selected` class and unchecks the visible boxes in place, then calls `#updateSelectAll()` + `#fireSelectionChange()` (which also fixes the toolbar not being told the selection was cleared). Grep for `this.render()` in grid.js shows only the six legitimate data/layout paths remain: pageSize change, `setData`, `setLoading`, `setEmptyMessage`, `setPage`, `#toggleSort`.
+  - [x] Grid behavior unchanged (sort, page, select, empty state) — `render()`'s structure is unchanged apart from the fragment append (loading spinner, empty message, `rowEls` map, header/footer/select-all updates all as before); `node --check src/Admin/js/core/grid.js` passes.
 - **Fix:**
   ```js
   #renderPage() {

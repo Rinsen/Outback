@@ -249,18 +249,24 @@ export class Grid {
     return this.rows.filter((row) => this.selected.has(row));
   }
 
-  /** Clears the selection. */
+  /** Clears the selection, updating the visible rows in place (no rebuild). */
   clearSelection() {
     if (!this.selected.size) return;
     this.selected = new Set();
-    this.render();
+    for (const [row, tr] of this.rowEls) {
+      tr.classList.remove("grid-row-selected");
+      const box = tr.querySelector(".grid-check-cell input");
+      if (box) box.checked = false;
+    }
+    this.#updateSelectAll();
+    this.#fireSelectionChange();
   }
 
   /** Re-renders the table, header arrows and pagination. */
   render() {
     const colCount = this.columns.length + (this.selectable ? 1 : 0);
     const tbody = this.tbodyEl;
-    tbody.innerHTML = "";
+    tbody.replaceChildren();
     this.rowEls = new Map();
 
     if (this.loading) {
@@ -277,11 +283,15 @@ export class Grid {
           ${escapeHtml(this.emptyMessage)}
         </td></tr>`;
     } else {
+      // Build the page in a fragment and insert it once: a single DOM
+      // mutation + reflow instead of one per row.
+      const frag = document.createDocumentFragment();
       for (const row of this.#pageRows()) {
         const tr = this.#renderRow(row);
         this.rowEls.set(row, tr);
-        tbody.appendChild(tr);
+        frag.appendChild(tr);
       }
+      tbody.appendChild(frag);
     }
 
     this.#renderHeader();
