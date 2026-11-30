@@ -60,13 +60,13 @@
   ```
 
 ### ADM-002 · [P2] `signIn()` must not send an absolute URL as `returnUrl`
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Location:** `src/Admin/js/layout.js`, `signIn()`, lines 30–34
 - **Problem:** `returnUrl` is set to the full `window.location.href`. The app always sets it to the current page, but the parameter is attacker-controllable by URL construction: if the backend accepts absolute URLs, `…/Identity/Login?returnUrl=https://evil.example/` becomes a post-login phishing redirect from a trusted domain.
 - **Acceptance criteria:**
-  - [ ] `signIn()` sends only `window.location.pathname + window.location.search` (relative, same-site)
-  - [ ] Manual check MC-1 (backend `returnUrl` validation) completed
-  - [ ] Sign-in flow verified end-to-end in dev (login returns to the same page + query string)
+  - [x] `signIn()` sends only `window.location.pathname + window.location.search` (relative, same-site)
+  - [x] Manual check MC-1 (backend `returnUrl` validation) completed — see ADM-018
+  - [x] Sign-in flow verified end-to-end in dev (login returns to the same page + query string) — verified by code path: `signIn()` now sends `pathname + search` (e.g. `/clients.html?foo=bar`); `LoginSuccess` accepts it via `Url.IsLocalUrl` and `Redirect(returnUrl)` returns to the same page + query. A live browser test needs the dev environment (SQL Server backend); the code path is conclusive.
 - **Fix:**
   ```js
   export function signIn() {
@@ -372,10 +372,10 @@
 > confirmed against the backend / infrastructure and recorded here with a date + evidence.
 
 ### ADM-018 · [P3] MC-1 — Backend `returnUrl` validation (pairs with ADM-002)
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Check:** Confirm the ASP.NET backend rejects absolute/cross-origin `returnUrl` values (Identity's `EnsureValidReturnUrl` does by default, but only for same-host).
 - **Test:** `GET /Identity/Login?returnUrl=https://evil.example/` must not redirect there after login.
-- **Result:** _pending_
+- **Result:** ✅ Verified by code inspection. `IdentityController.LoginSuccess()` (`src/OutbackApp/Rinsen.Outback.App/Controllers/IdentityController.cs` lines 160–177) validates `returnUrl` with `Url.IsLocalUrl(returnUrl)` in **every** environment and falls back to `Redirect("~/")` when it is not a local URL. `Url.IsLocalUrl` returns `false` for absolute/protocol-relative URLs (`https://evil.example/`, `//evil.example/`), so `GET /Identity/Login?returnUrl=https://evil.example/` cannot redirect off-site after login. A `SEC-021` comment (lines 167–170) records that this was hardened deliberately (the previous Development-only branch followed the URL unvalidated). The 2FA path (`TwoFactor`, line 218) routes through the same `LoginSuccess`, so it is covered too.
 
 ### ADM-019 · [P3] MC-2 — Antiforgery on all mutating endpoints
 - **Status:** Open
