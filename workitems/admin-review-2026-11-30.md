@@ -438,7 +438,28 @@
     - `UserService.DisableTotpAsync` (lines 202–211) only clears `TwoFactorTotpEnabled` — the raw secret **remains in the DB** after TOTP is disabled.
   - **What is protected:** the TOTP *codes* — `LoginService.ConfirmTotpCode` (`LoginService.cs:160–197`) verifies with `new Totp(localAccount.SharedTotpSecret)` (line 196) and rejects replays via `UsedTotpLogStorage.HasBeenUsedAsync` (line 189 → `TotpCodeAlreadyUsedException`, line 193); used codes are logged (line 199) and stale entries pruned (line 187).
   - **Mitigations today:** the admin route requires an `AdminsOnly` session (ADM-022); the self-service route requires the user's own password + session. But a DB compromise yields every TOTP secret in plaintext, and any admin session can silently re-fetch a user's secret.
-  - **Recommendations (backend):** (1) encrypt the secret at rest (e.g., AES-GCM with a key from a KMS/secret manager) in the storage layer; (2) wipe `SharedTotpSecret` on `DisableTotpAsync`; (3) audit-log every `EnableTotp` retrieval on the admin path (parity with `IdentityController.cs:307`); (4) product decision on re-issue semantics — if "shown only once" is a hard promise, regenerate the secret on each `EnableTotp` (breaks previously enrolled authenticators) or track a `TotpSecretShown` flag.
+  - **Recommended design (backend), in priority order:**
+    1. **Encrypt at rest, at the storage boundary (the main fix).** `LocalAccountStorage` is the *only* place that touches the raw `byte[]` (binds it at line 165, reads it back at line 272) — encrypt on write, decrypt on read, and `LoginService.ConfirmTotpCode` (line 196) plus everything else stays unchanged. Use **ASP.NET Data Protection** — already configured (`Program.cs:92–93`, `AddDataProtection().PersistKeysToDbContext`), so no new key infrastructure: `IDataProtectionProvider.CreateProtector("outback.totp-secret")`. Store a **versioned format**: 1-byte version prefix + ciphertext (varbinary), enabling future key rotation and legacy detection:
+       ```csharp
+       // LocalAccountStorage — inject IDataProtectionProvider
+       byte[] Encode(byte[]? secret) =>
+           secret is null ? null
+           : new byte[] { 1 }                       // version prefix
+               .Concat(_protector.Protect(secret)); // purpose "outback.totp-secret"
+
+       byte[] Decode(byte[]? stored) =>
+           stored is null ? null
+           : stored[0] == 1
+               ? _protector.Unprotect(stored[1..])  // encrypted
+               : stored;                            // legacy raw → re-encrypt on next write
+       ```
+       If the key must live *fully* outside the DB, swap in explicit AES-256-GCM with a 256-bit key from config/secret manager — same boundary, same versioned format. **Migration:** no version prefix = legacy raw; re-encrypt on next write — the same "transparent re-hash" pattern this codebase already uses for client secrets (SEC-013, `Rinsen.Outback/Clients/ClientService.cs:54–66`); or a one-off command in the `Rinsen.Outback.App.Installation` project. **This is the one that matters:** today a DB compromise = every user's 2FA taken over; after this, a DB compromise = ciphertext.
+    2. **Make "shown only once" real with a reveal-once flag (the semantic fix).** Add a `TotpSecretRevealedAt` column and change `UserService.EnableTotpAsync` (182–200) to: *no secret* → generate, return, mark revealed; *secret exists, not revealed* → return it (first reveal), mark revealed; *revealed* → **409** "already revealed — rotate or disable + re-enable". Prefer the flag over "always regenerate on Enable": regenerating silently kills already-enrolled authenticators, which is worse UX for no security gain. Pair it with an explicit **`POST {id}/Totp/Rotate`** for admin re-enrollment — always a fresh secret, revealed once, old authenticator dies. That death is the detection signal: the user notices immediately, and the call is audited.
+    3. **Wipe on disable.** `DisableTotpAsync` (202–211) currently leaves the raw secret in the DB forever — set `SharedTotpSecret = null` and clear the reveal flag.
+    4. **Stop pre-generating.** `LocalAccountService.CreateAsync` (48–50, 57) seeds a 64-byte secret for **every** account — generate lazily on first enable instead; less secret material sitting in the DB.
+    5. **Loudness (carried from ADM-025).** Audit-log every enable/disable/rotate with the acting admin's identity (the admin path has no logging today); `[EnableRateLimiting]` on these endpoints; make sure the Base32 value itself never reaches a log.
+  - **Explicitly not recommended:** hashing the secret (impossible — TOTP verification needs it raw, so the work item's "hashed/encrypted" has only one viable branch here); "delete after first show" (same reason); KMS/HSM (overkill for a self-hosted SQL Server app — Data Protection or a config key is the right size).
+  - **Note:** the frontend already behaves as if the secret is one-time (ADM-004 masks it after copy; the QR is generated client-side, `src/Admin/README.md:188`) — this design makes the backend honor the promise the UI is already making.
 
 ### ADM-025 · [P3] MC-8 — Rate limiting / lockout
 - **Status:** Done (2026-11-30)
