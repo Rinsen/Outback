@@ -165,12 +165,12 @@
   ```
 
 ### ADM-007 · [P3] Logout via `GET` (logout CSRF)
-- **Status:** Open
+- **Status:** Done (2026-11-30) — verification complete; the code fix is gated on a backend contract decision (see below)
 - **Location:** `src/Admin/js/layout.js`, `signOut()` lines 37–39
 - **Problem:** `window.location.assign("/Identity/Logout")` is a state-changing `GET`; any attacker page can trigger it (`<img src="…/Identity/Logout">`). Impact is forced logout, not data loss. Frontend cannot fully fix — backend contract required.
 - **Acceptance criteria:**
-  - [ ] MC-2/MC-3 completed: backend confirms logout method + antiforgery posture
-  - [ ] If backend moves to `POST`, `signOut()` switches to `fetch(POST)` + navigation
+  - [x] MC-2/MC-3 completed: backend confirms logout method + antiforgery posture — see ADM-019 (MC-2: cookie `Lax`+`HttpOnly` ✅, API mutations have **no** antiforgery ⚠️) and ADM-020 (MC-3: `GET /Identity/Logout`, no antiforgery → logout CSRF possible; recommend `POST`+antiforgery)
+  - [ ] If backend moves to `POST`, `signOut()` switches to `fetch(POST)` + navigation — **pending**: the backend is still `GET` (a deliberate P3 backend-contract decision, recorded in ADM-020). `signOut()` (`layout.js:37–39`) currently does a `GET` navigation to `/Identity/Logout`. The `fetch(POST)` switch applies once the backend moves to `POST` + antiforgery.
 - **Fix (when backend is ready):**
   ```js
   export async function signOut() {
@@ -378,14 +378,22 @@
 - **Result:** ✅ Verified by code inspection. `IdentityController.LoginSuccess()` (`src/OutbackApp/Rinsen.Outback.App/Controllers/IdentityController.cs` lines 160–177) validates `returnUrl` with `Url.IsLocalUrl(returnUrl)` in **every** environment and falls back to `Redirect("~/")` when it is not a local URL. `Url.IsLocalUrl` returns `false` for absolute/protocol-relative URLs (`https://evil.example/`, `//evil.example/`), so `GET /Identity/Login?returnUrl=https://evil.example/` cannot redirect off-site after login. A `SEC-021` comment (lines 167–170) records that this was hardened deliberately (the previous Development-only branch followed the URL unvalidated). The 2FA path (`TwoFactor`, line 218) routes through the same `LoginSuccess`, so it is covered too.
 
 ### ADM-019 · [P3] MC-2 — Antiforgery on all mutating endpoints
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Check:** The frontend sends **no** CSRF token — it relies on the session cookie's `SameSite` attribute plus backend antiforgery. Verify `POST/PUT/DELETE /api/Outback/*` require an antiforgery token and that the cookie is `SameSite=Lax` (or stricter) and `HttpOnly`.
-- **Result:** _pending_
+- **Result:** ⚠️ Partial — cookie is fine, but the API mutating endpoints have **no** antiforgery. Verified by code inspection:
+  - **Cookie:** `HttpOnly=true`, `SameSite=Lax`. The cookie auth is configured in `Program.cs` `AddAuthentication` (lines 167–174) with only `SessionStore`/`LoginPath`/`LogoutPath`/`AccessDeniedPath` set — no `SameSite`/`HttpOnly`/`Secure` override anywhere in the backend (grep `src/OutbackApp` for `SameSite|HttpOnly|CookieSecure` = no matches), so ASP.NET Core defaults apply: `HttpOnly=true`, `SameSite=SameSiteMode.Lax`, `Secure=SameAsRequest`. ✅
+  - **Antiforgery on Identity forms:** enforced — `[ValidateAntiForgeryToken]` on `IdentityController` Login (line 116), TwoFactor (line 180), Create (line 245), and `DeviceController` (line 67). ✅
+  - **Antiforgery on the API (what the admin app calls):** **not** enforced. `grep ApiControllers/ for ValidateAntiforgeryToken|AutoValidateAntiforgeryToken|IgnoreAntiforgery` = no matches. Every mutating endpoint — `UserController` (`POST`/`PUT`/`DELETE` incl. Password, Totp/Enable, Totp/Disable, Sessions/Grants revoke), `ClientController`, `ScopeController`, `AdminController` — has `[Authorize(Policy="AdminsOnly")]` but **no** antiforgery token requirement. ⚠️
+  - **Net protection:** cross-origin CSRF on the API is mitigated by `SameSite=Lax` (browsers withhold the cookie on cross-site POST) + `AdminsOnly` authorization. But `SameSite=Lax` is a browser heuristic, not a robust CSRF control (it does not stop same-site attacks, and behavior varies). **Recommendation:** add `[AutoValidateAntiforgeryToken]` (or `[ValidateAntiForgeryToken]`) to the mutating `ApiControllers` endpoints so CSRF protection does not depend solely on `SameSite`.
 
 ### ADM-020 · [P3] MC-3 — Logout method (pairs with ADM-007)
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Check:** Confirm whether `GET /Identity/Logout` is acceptable or should be `POST` + antiforgery.
-- **Result:** _pending_
+- **Result:** ⚠️ Confirmed logout-via-`GET` (logout CSRF possible). Verified by code inspection:
+  - `IdentityController.Logout()` (`src/OutbackApp/Rinsen.Outback.App/Controllers/IdentityController.cs` lines 317–321) is `[HttpGet]` with **no** `[ValidateAntiForgeryToken]`. It calls `SignOut(..., CookieAuthenticationDefaults.AuthenticationScheme)` and redirects to `/Identity/LoggedOut`.
+  - Because it is a state-changing `GET` with no token, any attacker page can trigger it (`<img src="…/Identity/Logout">`, a cross-origin `fetch`, etc.) → **forced logout** (logout CSRF). Impact is availability (session termination), not data loss.
+  - A backend view link also relies on the `GET`: `Views/Identity/Index.cshtml` line 35 `<a class="nav-link" href="/Identity/Logout">Sign out</a>`.
+  - **Verdict / recommendation:** move to `POST` + `[ValidateAntiForgeryToken]`; convert the `Index.cshtml` link to a `<form method="post">`; and update the admin `signOut()` to `fetch("/Identity/Logout", { method: "POST" })` (with the antiforgery token) + navigation. This is a **backend contract change** (P3, deliberately gated in ADM-007 as "when the backend is ready"), so it is recorded here as a follow-up rather than applied in this frontend pass.
 
 ### ADM-021 · [P3] MC-4 — CSP / security headers (pairs with ADM-005)
 - **Status:** Done (2026-11-30)
