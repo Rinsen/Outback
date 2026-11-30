@@ -8,7 +8,7 @@
 //   const grid = new Grid(container, {
 //     columns: [
 //       { key: "name", label: "Name" },
-//       { key: "active", label: "Status", render: (v) => boolBadge(v) },
+//       { key: "active", label: "Status", render: (v) => boolBadge(v), rawHtml: true },
 //       { key: "scopes", label: "Scopes", sortValue: (r) => r.scopes?.length ?? 0 },
 //     ],
 //     selectable: true,
@@ -27,8 +27,13 @@ import { escapeHtml } from "./ui.js";
  * @typedef {object} GridColumn
  * @property {string} key Property of the row to display (dot notation ok).
  * @property {string} [label] Header text (defaults to the key).
- * @property {function(*, object): string} [render] Returns HTML for the cell.
- *   The default renders the value as escaped text ("—" when null/undefined).
+ * @property {function(*, object): string|Node} [render] Returns the cell
+ *   content. Plain strings are inserted as text (safe by default); return a
+ *   DOM `Node` for markup, or set `rawHtml: true` to return HTML (the renderer
+ *   is then responsible for escaping). The default renders the value as text
+ *   ("—" when null/undefined).
+ * @property {boolean} [rawHtml=false] Treat `render` output as trusted HTML.
+ *   Set only for renderers that emit markup (badges, `<code>`, …).
  * @property {boolean} [sortable=true]
  * @property {function(object): *} [sortValue] Value used for sorting.
  *   Defaults to the column value; use for computed keys (e.g. item counts).
@@ -314,9 +319,18 @@ export class Grid {
     for (const column of this.columns) {
       const td = document.createElement("td");
       const value = getValue(row, column.key);
-      td.innerHTML = column.render
-        ? column.render(value, row)
-        : escapeHtml(value ?? "—");
+      if (column.render) {
+        const out = column.render(value, row);
+        if (out instanceof Node) {
+          td.appendChild(out);
+        } else if (column.rawHtml) {
+          td.innerHTML = String(out); // opt-in: renderer owns escaping
+        } else {
+          td.textContent = String(out); // default: safe
+        }
+      } else {
+        td.textContent = value ?? "—";
+      }
       tr.appendChild(td);
     }
     return tr;

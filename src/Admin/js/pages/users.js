@@ -67,19 +67,20 @@ const COLUMNS = [
   {
     key: "name",
     label: "Name",
-    render: (_v, row) => escapeHtml(fullName(row)),
+    render: (_v, row) => fullName(row),
     sortValue: (row) => fullName(row).toLowerCase(),
   },
-  { key: "email", label: "Email", render: (v) => (v ? escapeHtml(v) : "—") },
-  { key: "phoneNumber", label: "Phone", render: (v) => (v ? escapeHtml(v) : "—") },
+  { key: "email", label: "Email", render: (v) => v ?? "—" },
+  { key: "phoneNumber", label: "Phone", render: (v) => v ?? "—" },
   {
     key: "loginId",
     label: "Login ID",
     render: (v) => (v ? `<code>${escapeHtml(v)}</code>` : "—"),
+    rawHtml: true,
   },
-  { key: "isAdministrator", label: "Admin", render: (v) => adminBadge(v), width: "100px" },
-  { key: "twoFactorTotpEnabled", label: "2FA", render: (v) => totpBadge(v), width: "110px" },
-  { key: "isDisabled", label: "Status", render: (v) => statusBadge(v), width: "110px" },
+  { key: "isAdministrator", label: "Admin", render: (v) => adminBadge(v), rawHtml: true, width: "100px" },
+  { key: "twoFactorTotpEnabled", label: "2FA", render: (v) => totpBadge(v), rawHtml: true, width: "110px" },
+  { key: "isDisabled", label: "Status", render: (v) => statusBadge(v), rawHtml: true, width: "110px" },
 ];
 
 const EMPTY_MESSAGE = "No users yet.";

@@ -40,23 +40,26 @@ const COLUMNS = [
     key: "scopeName",
     label: "Scope name",
     render: (v) => (v ? `<code>${escapeHtml(v)}</code>` : "—"),
+    rawHtml: true,
     width: "200px",
   },
   { key: "displayName", label: "Name" },
-  { key: "description", label: "Description", render: (v) => truncateDescription(v) },
+  { key: "description", label: "Description", render: (v) => truncateDescription(v), rawHtml: true },
   {
     key: "audience",
     label: "Audience",
     render: (v) => (v ? escapeHtml(v) : '<span class="text-secondary">—</span>'),
+    rawHtml: true,
   },
   {
     key: "scopeClaims",
     label: "Claims",
     render: (v) => (v?.length ? String(v.length) : '<span class="text-secondary">—</span>'),
+    rawHtml: true,
     sortValue: (row) => row.scopeClaims?.length ?? 0,
     width: "90px",
   },
-  { key: "enabled", label: "Status", render: (v) => boolBadge(v), width: "100px" },
+  { key: "enabled", label: "Status", render: (v) => boolBadge(v), rawHtml: true, width: "100px" },
 ];
 
 const EMPTY_MESSAGE = "No scopes yet.";

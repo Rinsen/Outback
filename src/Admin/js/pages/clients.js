@@ -60,12 +60,13 @@ const COLUMNS = [
     key: "clientId",
     label: "Client ID",
     render: (v) => (v ? `<code>${escapeHtml(v)}</code>` : "—"),
+    rawHtml: true,
     width: "320px",
   },
   { key: "name", label: "Name" },
-  { key: "description", label: "Description", render: (v) => truncateDescription(v) },
-  { key: "clientType", label: "Type", render: (v) => typeBadge(v), width: "120px" },
-  { key: "active", label: "Status", render: (v) => boolBadge(v), width: "100px" },
+  { key: "description", label: "Description", render: (v) => truncateDescription(v), rawHtml: true },
+  { key: "clientType", label: "Type", render: (v) => typeBadge(v), rawHtml: true, width: "120px" },
+  { key: "active", label: "Status", render: (v) => boolBadge(v), rawHtml: true, width: "100px" },
 ];
 
 const EMPTY_MESSAGE = "No clients yet.";

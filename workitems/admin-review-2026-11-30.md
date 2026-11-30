@@ -1,0 +1,423 @@
+# Outback Admin — Security & Maintenance Review Work Items
+
+**Source:** Security + maintenance review of `src/Admin` (2026-11-30), performed as Senior AppSec Engineer / Frontend Architect.
+**Scope:** `src/Admin` (static HTML/JS/Bootstrap 5.3.9 app + zero-dep Node dev server)
+**Status legend:** `Open` → `In Progress` → `Done`
+**Priority:** P1 = High · P2 = Medium · P3 = Low (no Critical/High findings were identified)
+
+> Every item is tied to a verified file + line from the review. Acceptance criteria are the
+> definition of done. Items are ordered by priority within each area.
+> Verified clean (no item needed): no `eval`/`new Function`/`document.write`/`insertAdjacentHTML`;
+> no `localStorage`/`sessionStorage`/`document.cookie`; no `target="_blank"`; no inline scripts or
+> inline event handlers; Bootstrap vendored locally (SRI N/A), no jQuery; all dynamic text in toasts,
+> banners, buttons, modal titles, grid headers and the delete list is escaped or uses `textContent`.
+
+## Progress summary
+
+| Area | P1 | P2 | P3 | Total |
+|---|---|---|---|---|
+| 1 · Security | 0 | 2 | 5 | 7 |
+| 2 · Maintenance & refactoring | 0 | 2 | 8 | 10 |
+| 3 · Assumptions & manual checks | 0 | 0 | 10 | 10 |
+| **Total** | **0** | **4** | **23** | **27** |
+
+---
+
+## Area 1 — Security
+
+### ADM-001 · [P2] Make the Grid render contract safe-by-default
+- **Status:** Done (2026-11-30)
+- **Location:** `src/Admin/js/core/grid.js`, `#renderRow()`, lines 314–321
+- **Problem:** `td.innerHTML = column.render ? column.render(value, row) : escapeHtml(value ?? "—")` — the default path escapes, but any `render` callback returns **raw HTML** straight into `innerHTML`. All current renderers happen to escape, but the contract is implicit: the next renderer that interpolates a backend string (name, description, email, client ID) without `escapeHtml` is stored XSS.
+- **Acceptance criteria:**
+  - [x] `#renderRow` treats renderer output as text by default; HTML requires an explicit `rawHtml: true` column option (or a `Node` return value)
+  - [x] All existing HTML-emitting renderers (`boolBadge` columns, description renderers in `users.js`, `clients.js`, `scopes.js`) marked `rawHtml: true`
+  - [x] `node --check` passes on all touched files; grids render identically on all pages
+- **Fix:**
+  ```js
+  // grid.js — #renderRow(), column loop
+  for (const column of this.columns) {
+    const td = document.createElement("td");
+    const value = getValue(row, column.key);
+    if (column.render) {
+      const out = column.render(value, row);
+      if (out instanceof Node) {
+        td.appendChild(out);
+      } else if (column.rawHtml) {
+        td.innerHTML = String(out); // OPT-IN: renderer is responsible for escaping
+      } else {
+        td.textContent = String(out); // default: safe
+      }
+    } else {
+      td.textContent = value ?? "—";
+    }
+    tr.appendChild(td);
+  }
+  ```
+  ```js
+  // each page's COLUMNS — mark HTML renderers explicitly
+  { key: "isAdministrator", label: "Admin", render: (v) => boolBadge(v), rawHtml: true },
+  ```
+
+### ADM-002 · [P2] `signIn()` must not send an absolute URL as `returnUrl`
+- **Status:** Open
+- **Location:** `src/Admin/js/layout.js`, `signIn()`, lines 30–34
+- **Problem:** `returnUrl` is set to the full `window.location.href`. The app always sets it to the current page, but the parameter is attacker-controllable by URL construction: if the backend accepts absolute URLs, `…/Identity/Login?returnUrl=https://evil.example/` becomes a post-login phishing redirect from a trusted domain.
+- **Acceptance criteria:**
+  - [ ] `signIn()` sends only `window.location.pathname + window.location.search` (relative, same-site)
+  - [ ] Manual check MC-1 (backend `returnUrl` validation) completed
+  - [ ] Sign-in flow verified end-to-end in dev (login returns to the same page + query string)
+- **Fix:**
+  ```js
+  export function signIn() {
+    window.location.assign(
+      `/Identity/Login?returnUrl=${encodeURIComponent(window.location.pathname + window.location.search)}`,
+    );
+  }
+  ```
+
+### ADM-003 · [P3] Make the Modal string-body contract explicit
+- **Status:** Open
+- **Location:** `src/Admin/js/core/modal.js`, `setContent()`, lines 20–25
+- **Problem:** `if (typeof content === "string") target.innerHTML = content;` — same implicit raw-HTML contract as ADM-001. Safe today (all 13 modals pass static templates with escaped values), but nothing enforces it.
+- **Acceptance criteria:**
+  - [ ] `setContent` uses `replaceChildren()` and accepts a `Node` or plain text
+  - [ ] Raw HTML is a named, documented method (e.g. `setHtmlContent`) that callers must use deliberately
+  - [ ] All 13 modal call sites updated; modals render identically
+- **Fix:**
+  ```js
+  /** Fills `target` with a DOM node (preferred) or plain text. */
+  function setContent(target, content) {
+    target.replaceChildren();
+    if (content == null) return;
+    if (content instanceof Node) target.appendChild(content);
+    else target.textContent = String(content);
+  }
+
+  /** Fills `target` with trusted static HTML.
+   *  Callers MUST escape every dynamic value before calling this. */
+  function setHtmlContent(target, html) {
+    target.innerHTML = html;
+  }
+  ```
+
+### ADM-004 · [P3] Mask the one-time TOTP secret after copy
+- **Status:** Open
+- **Location:** `src/Admin/js/pages/users.js`, `totpSecretHtml()` lines 861–878; enable handler lines 966–973
+- **Problem:** The one-time TOTP secret stays in the DOM (DevTools, screen-scraping, extensions) and in the system clipboard (readable by any app) indefinitely.
+- **Acceptance criteria:**
+  - [ ] After a successful copy, the `<code>` element shows a masked value and the Copy button is disabled
+  - [ ] Secret remains visible until copied (flow unchanged for manual entry)
+  - [ ] Modal `onHidden` wipes the 2FA tab content if a secret was shown
+- **Fix:**
+  ```js
+  totpContentEl.querySelector(".totp-copy").addEventListener("click", async (event) => {
+    try {
+      await navigator.clipboard.writeText(secret);
+      event.currentTarget.disabled = true;
+      event.currentTarget.textContent = "Copied";
+      totpContentEl.querySelector("code").textContent = "•••••••••• (copied)";
+      toast("Secret copied to clipboard.", { variant: "success" });
+    } catch {
+      toast("Could not copy to clipboard.", { variant: "danger" });
+    }
+  });
+  ```
+
+### ADM-005 · [P3] Remove inline `style` attribute (CSP readiness)
+- **Status:** Open
+- **Location:** `src/Admin/js/pages/users.js`, `totpSecretHtml()` line 873 — `style="max-width: 320px;"`
+- **Problem:** A strict `style-src 'self'` CSP blocks inline `style=""` attributes. This is the only CSP blocker in the app (no inline scripts/handlers; all JS/CSS is local `'self'`; the QR code is an inline SVG *element*, which CSP does not block).
+- **Acceptance criteria:**
+  - [ ] Inline style replaced with a class; no `style=""` attributes remain in generated HTML (grep `js/` for `style="`)
+  - [ ] TOTP secret group renders identically
+  - [ ] MC-4 (CSP headers) completed with the recommended policy
+- **Fix:**
+  ```js
+  // users.js
+  <div class="input-group mb-0 totp-secret-group">
+  ```
+  ```css
+  /* app.css */
+  .totp-secret-group { max-width: 320px; }
+  ```
+  Recommended header (backend/LB):
+  ```
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  ```
+
+### ADM-006 · [P3] Dev server: warn loudly when TLS validation is disabled
+- **Status:** Open
+- **Location:** `src/Admin/tools/static-server.mjs` (`API_REQUIRE_SECURE` default off; `Set-Cookie` rewriting)
+- **Problem:** The proxy accepts **any** backend TLS certificate by default (MITM risk off-loopback) and strips `Secure` from the session cookie. Deliberate for local dev, but the dangerous default is silent.
+- **Acceptance criteria:**
+  - [ ] Startup prints a warning when `API_REQUIRE_SECURE` is not set
+  - [ ] Warning states: local development only, never expose the port
+  - [ ] README notes the flag
+- **Fix:**
+  ```js
+  if (!requireSecure) {
+    console.warn(
+      "[static-server] WARNING: backend TLS certificate validation is DISABLED " +
+      "(API_REQUIRE_SECURE not set). Local development only — never expose this port."
+    );
+  }
+  ```
+
+### ADM-007 · [P3] Logout via `GET` (logout CSRF)
+- **Status:** Open
+- **Location:** `src/Admin/js/layout.js`, `signOut()` lines 37–39
+- **Problem:** `window.location.assign("/Identity/Logout")` is a state-changing `GET`; any attacker page can trigger it (`<img src="…/Identity/Logout">`). Impact is forced logout, not data loss. Frontend cannot fully fix — backend contract required.
+- **Acceptance criteria:**
+  - [ ] MC-2/MC-3 completed: backend confirms logout method + antiforgery posture
+  - [ ] If backend moves to `POST`, `signOut()` switches to `fetch(POST)` + navigation
+- **Fix (when backend is ready):**
+  ```js
+  export async function signOut() {
+    await fetch("/Identity/Logout", { method: "POST" });
+    window.location.assign("/");
+  }
+  ```
+
+---
+
+## Area 2 — Maintenance & Refactoring
+
+### ADM-008 · [P2] Grid rows must be openable by keyboard
+- **Status:** Open
+- **Location:** `src/Admin/js/pages/users.js:110–119` (same pattern in `clients.js`, `scopes.js`); page copy in `users.html` line 16
+- **Problem:** "Double-click a row to open" is mouse-only. Keyboard and screen-reader users cannot open a row; rows are not focusable and there is no visible affordance.
+- **Acceptance criteria:**
+  - [ ] `Grid` accepts an `onRowOpen: (row) => void` option and wires `dblclick` + `Enter`/`Space` internally
+  - [ ] Rows are focusable (`tabindex="0"`) with a sensible accessible name
+  - [ ] Checkbox cell excluded from open-on-activate (as today)
+  - [ ] All three grid pages (users, clients, scopes) migrated off the ad-hoc `tbody` dblclick listener
+  - [ ] Page subtitles updated to mention Enter/Space
+- **Fix:**
+  ```js
+  // grid.js — constructor option: onRowOpen: (row) => void
+  // #renderRow():
+  tr.tabIndex = 0;
+  tr.addEventListener("dblclick", (event) => {
+    if (event.target.closest(".grid-check-cell")) return;
+    this.#openRow(row);
+  });
+  tr.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      this.#openRow(row);
+    }
+  });
+  ```
+  ```js
+  // users.js — replaces the tbody dblclick listener
+  const grid = new Grid(gridEl, {
+    // ...existing options
+    onRowOpen: (row) => openUpdateModal(row),
+  });
+  ```
+
+### ADM-009 · [P2] Give generated form inputs accessible names
+- **Status:** Open
+- **Location:** `src/Admin/js/pages/clients.js` secrets editor lines 718–722 and 740–746; `src/Admin/js/core/list-editor.js` field inputs
+- **Problem:** Inputs identified only by `placeholder` — screen readers announce "edit text" with no context, and the placeholder vanishes on focus.
+- **Acceptance criteria:**
+  - [ ] Every input created by `list-editor.js` and the secrets editor has an `aria-label` (or a visually-hidden `<label>`)
+  - [ ] No input in generated modals relies on `placeholder` alone (grep for `placeholder=` in `js/`)
+- **Fix:**
+  ```js
+  // clients.js — fillSecretsEditor()
+  <input class="form-control form-control-sm" data-secret-desc
+         aria-label="Secret description" placeholder="Description">
+  ```
+  ```js
+  // list-editor.js — when creating each field input
+  input.setAttribute("aria-label", field.label);
+  ```
+
+### ADM-010 · [P3] De-duplicate `setButtonBusy` (3 copies)
+- **Status:** Open
+- **Location:** `src/Admin/js/pages/users.js:207`, `src/Admin/js/pages/clients.js:191`, `src/Admin/js/pages/scopes.js:177` — byte-identical
+- **Acceptance criteria:**
+  - [ ] Single `setButtonBusy` exported from `js/core/ui.js`
+  - [ ] All three pages import it; local copies removed
+  - [ ] `node --check` passes on all touched files
+- **Fix:**
+  ```js
+  // ui.js
+  /** Toggles a button's busy state (spinner + disabled). */
+  export function setButtonBusy(button, busy, idleLabel, busyLabel) {
+    button.disabled = busy;
+    button.innerHTML = busy
+      ? `<span class="spinner-border spinner-border-sm me-2" role="status"></span>${escapeHtml(busyLabel)}`
+      : escapeHtml(idleLabel);
+  }
+  ```
+  ```js
+  // each page
+  import { boolBadge, escapeHtml, setButtonBusy, toast } from "../core/ui.js";
+  ```
+
+### ADM-011 · [P3] Split `users.js` (1,079 lines) into feature modules
+- **Status:** Open
+- **Location:** `src/Admin/js/pages/users.js` — grid + create + tabbed update + session/grant revocation + password + TOTP + delete
+- **Acceptance criteria:**
+  - [ ] `js/pages/users.js` keeps grid, toolbar, selection, delete
+  - [ ] New modules: `users/create.js`, `users/update.js` (General/Sessions/Grants tabs), `users/password.js`, `users/totp.js`
+  - [ ] `updateRow`/`updateForm` ownership documented at the seam; no circular imports
+  - [ ] All users-page flows unchanged (create, update, revoke, password, 2FA, delete)
+- **Suggested layout:**
+  ```
+  js/pages/users.js            → grid, toolbar, selection, delete
+  js/pages/users/create.js     → create modal
+  js/pages/users/update.js     → tabbed update modal (General/Sessions/Grants)
+  js/pages/users/password.js   → password tab
+  js/pages/users/totp.js       → paintTotpView, totpOtpauthUri, totpSecretHtml, QR, enable/disable
+  ```
+
+### ADM-012 · [P3] Stop mutating the grid's live row from the modal
+- **Status:** Open
+- **Location:** `src/Admin/js/pages/users.js`, enable handler line 960: `updateRow.twoFactorTotpEnabled = true;`
+- **Problem:** `updateRow` is the grid's live row reference; the modal writes state into it directly, and the same handler triggers `loadUsers()` which replaces the grid's data — modal and grid can transiently disagree.
+- **Acceptance criteria:**
+  - [ ] `openUpdateModal(row)` stores a copy (`updateRow = { ...row }`)
+  - [ ] Mutations after API calls update the copy from the response, not the grid object
+  - [ ] TOTP enable/disable flows re-verified
+- **Fix:**
+  ```js
+  function openUpdateModal(row) {
+    updateRow = { ...row }; // copy, not the grid's live object
+  }
+  // after postUserIdTotpEnable succeeds:
+  updateRow = { ...updateRow, twoFactorTotpEnabled: true };
+  ```
+
+### ADM-013 · [P3] Add `defer` to `bootstrap.bundle.min.js`
+- **Status:** Open
+- **Location:** all six HTML pages, e.g. `src/Admin/index.html` line 26
+- **Problem:** A classic `<script>` blocks HTML parsing until fetched and executed. Placed at end of `<body>` (best possible) and local, so impact is small — but `defer` removes the parse-block entirely.
+- **Acceptance criteria:**
+  - [ ] All six pages use `<script src="/assets/js/bootstrap.bundle.min.js" defer></script>`
+  - [ ] Verified: Bootstrap still initializes before the app's `type="module"` scripts (deferred scripts and modules execute in document order after parsing)
+  - [ ] Modals/toasts/dropdowns work on every page
+- **Fix:**
+  ```html
+  <script src="/assets/js/bootstrap.bundle.min.js" defer></script>
+  ```
+
+### ADM-014 · [P3] Restore text selection in grids
+- **Status:** Open
+- **Location:** `src/Admin/assets/css/app.css` lines 10–13 (`.grid table { user-select: none; }`)
+- **Problem:** Disabling selection so double-click doesn't select text also prevents copying emails, phone numbers and client IDs — a core admin task.
+- **Acceptance criteria:**
+  - [ ] `user-select: none` rule removed
+  - [ ] Open-on-activate handler clears the selection (`window.getSelection()?.removeAllRanges()`)
+  - [ ] Double-click still opens the row without leaving a text selection
+- **Fix:**
+  ```css
+  /* app.css — remove the .grid table { user-select: none; } rule */
+  ```
+  ```js
+  // grid.js — in the dblclick/Enter open handler
+  window.getSelection()?.removeAllRanges();
+  ```
+
+### ADM-015 · [P3] Fix stale "PoC" copy on the dashboard
+- **Status:** Open
+- **Location:** `src/Admin/index.html` lines 19–22
+- **Problem:** "The Clients, Scopes and Sessions pages are placeholders for now." — Clients, Scopes and Users are implemented; only Settings and the global Sessions listing remain placeholders.
+- **Acceptance criteria:**
+  - [ ] Dashboard subtitle reflects the current feature set
+- **Fix:**
+  ```html
+  <p class="small text-secondary mt-3 mb-0">
+    Outback admin: session overview, clients, scopes, users and instance settings.
+  </p>
+  ```
+
+### ADM-016 · [P3] Distinct `aria-label` per grid checkbox
+- **Status:** Open
+- **Location:** `src/Admin/js/core/grid.js` line 302: `box.setAttribute("aria-label", "Select row");`
+- **Problem:** Screen-reader users hear "Select row" for every row with no way to tell them apart.
+- **Acceptance criteria:**
+  - [ ] Checkbox label includes the row's identity (email/name), escaped
+  - [ ] Optionally a `rowLabel: (row) => string` Grid option used here
+- **Fix:**
+  ```js
+  box.setAttribute("aria-label", `Select ${escapeHtml(String(getValue(row, "email") ?? getValue(row, "name") ?? "row"))}`);
+  ```
+
+### ADM-017 · [P3] Batch grid row rendering; skip no-op re-renders
+- **Status:** Open
+- **Location:** `src/Admin/js/core/grid.js` — `setData()`/render path: `tbody.innerHTML = ""` then re-create every row for the page
+- **Problem:** Sorting, paging and selection changes all re-create the full page of rows — a reflow + GC storm at large row counts, and it drops focus inside the table.
+- **Acceptance criteria:**
+  - [ ] Rows appended via a `DocumentFragment`
+  - [ ] Selection-only state changes do not rebuild the visible page
+  - [ ] Grid behavior unchanged (sort, page, select, empty state)
+- **Fix:**
+  ```js
+  #renderPage() {
+    const frag = document.createDocumentFragment();
+    for (const row of this.#pageRows()) frag.appendChild(this.#renderRow(row));
+    this.tbodyEl.replaceChildren(frag);
+  }
+  ```
+
+---
+
+## Area 3 — Assumptions & Manual Checks
+
+> Verification tasks that cannot be completed from the frontend codebase. Each must be
+> confirmed against the backend / infrastructure and recorded here with a date + evidence.
+
+### ADM-018 · [P3] MC-1 — Backend `returnUrl` validation (pairs with ADM-002)
+- **Status:** Open
+- **Check:** Confirm the ASP.NET backend rejects absolute/cross-origin `returnUrl` values (Identity's `EnsureValidReturnUrl` does by default, but only for same-host).
+- **Test:** `GET /Identity/Login?returnUrl=https://evil.example/` must not redirect there after login.
+- **Result:** _pending_
+
+### ADM-019 · [P3] MC-2 — Antiforgery on all mutating endpoints
+- **Status:** Open
+- **Check:** The frontend sends **no** CSRF token — it relies on the session cookie's `SameSite` attribute plus backend antiforgery. Verify `POST/PUT/DELETE /api/Outback/*` require an antiforgery token and that the cookie is `SameSite=Lax` (or stricter) and `HttpOnly`.
+- **Result:** _pending_
+
+### ADM-020 · [P3] MC-3 — Logout method (pairs with ADM-007)
+- **Status:** Open
+- **Check:** Confirm whether `GET /Identity/Logout` is acceptable or should be `POST` + antiforgery.
+- **Result:** _pending_
+
+### ADM-021 · [P3] MC-4 — CSP / security headers (pairs with ADM-005)
+- **Status:** Open
+- **Check:** The app is CSP-ready after ADM-005; headers must come from the backend or the K8s load balancer. Verify `Content-Security-Policy`, `X-Frame-Options: DENY` / `frame-ancestors 'none'`, `Referrer-Policy`.
+- **Result:** _pending_
+
+### ADM-022 · [P3] MC-5 — Authorization on admin routes
+- **Status:** Open
+- **Check:** Verify each route checks the administrator claim server-side — especially `POST …/Password`, `POST …/Totp/Enable|Disable`, `…/Sessions/RevokeAll`. The UI's Admin column is display-only.
+- **Result:** _pending_
+
+### ADM-023 · [P3] MC-6 — Client secret handling
+- **Status:** Open
+- **Check:** Verify no endpoint ever returns a plaintext stored secret, that existing secrets are masked and immutable server-side, and that `GET …/RandomCount` output is genuinely server-random.
+- **Result:** _pending_
+
+### ADM-024 · [P3] MC-7 — TOTP secret storage
+- **Status:** Open
+- **Check:** Verify the backend stores the TOTP secret hashed/encrypted and that the one-time secret returned by `Totp/Enable` is not retrievable again (the UI's "shown only once" promise depends on this).
+- **Result:** _pending_
+
+### ADM-025 · [P3] MC-8 — Rate limiting / lockout
+- **Status:** Open
+- **Check:** Password reset (`POST …/Password`) and repeated TOTP enables are brute-force/abuse surfaces — confirm server-side throttling and audit logging.
+- **Result:** _pending_
+
+### ADM-026 · [P3] MC-9 — Dev server exposure (pairs with ADM-006)
+- **Status:** Open
+- **Check:** Confirm `HOST` stays `127.0.0.1` in every environment that runs `npm start`; the TLS-validation-off default is only acceptable on loopback.
+- **Result:** _pending_
+
+### ADM-027 · [P3] MC-10 — `window.ADMIN_API_BASE` hook
+- **Status:** Open
+- **Check:** If ever used to point the app at a different origin, the backend must send CORS headers with `credentials` allowed. The current same-origin production topology avoids this — keep it that way.
+- **Result:** _pending_
