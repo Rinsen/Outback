@@ -77,13 +77,13 @@
   ```
 
 ### ADM-003 · [P3] Make the Modal string-body contract explicit
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Location:** `src/Admin/js/core/modal.js`, `setContent()`, lines 20–25
 - **Problem:** `if (typeof content === "string") target.innerHTML = content;` — same implicit raw-HTML contract as ADM-001. Safe today (all 13 modals pass static templates with escaped values), but nothing enforces it.
 - **Acceptance criteria:**
-  - [ ] `setContent` uses `replaceChildren()` and accepts a `Node` or plain text
-  - [ ] Raw HTML is a named, documented method (e.g. `setHtmlContent`) that callers must use deliberately
-  - [ ] All 13 modal call sites updated; modals render identically
+  - [x] `setContent` uses `replaceChildren()` and accepts a `Node` or plain text
+  - [x] Raw HTML is a named, documented method (e.g. `setHtmlContent`) that callers must use deliberately
+  - [x] All 13 modal call sites updated; modals render identically — `setBody`/`setFooter` dispatch: strings → `setHtmlContent` (raw HTML, documented), `Node` → `setContent` (safe). All 13 call sites (5 users, 5 clients, 3 scopes) pass either a `form` node (body) or a static HTML string (body/footer), so they render identically.
 - **Fix:**
   ```js
   /** Fills `target` with a DOM node (preferred) or plain text. */
