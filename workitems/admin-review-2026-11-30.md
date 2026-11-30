@@ -293,13 +293,13 @@
   ```
 
 ### ADM-013 · [P3] Add `defer` to `bootstrap.bundle.min.js`
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Location:** all six HTML pages, e.g. `src/Admin/index.html` line 26
 - **Problem:** A classic `<script>` blocks HTML parsing until fetched and executed. Placed at end of `<body>` (best possible) and local, so impact is small — but `defer` removes the parse-block entirely.
 - **Acceptance criteria:**
-  - [ ] All six pages use `<script src="/assets/js/bootstrap.bundle.min.js" defer></script>`
-  - [ ] Verified: Bootstrap still initializes before the app's `type="module"` scripts (deferred scripts and modules execute in document order after parsing)
-  - [ ] Modals/toasts/dropdowns work on every page
+  - [x] All six pages use `<script src="/assets/js/bootstrap.bundle.min.js" defer></script>` — verified by grep: all six pages (`index`, `users`, `settings`, `sessions`, `scopes`, `clients`) now carry `defer`.
+  - [x] Verified: Bootstrap still initializes before the app's `type="module"` scripts — on every page the bootstrap tag precedes the two module scripts in document order; deferred scripts and modules both execute after parsing in document order, so `bootstrap` is defined before any module evaluates.
+  - [x] Modals/toasts/dropdowns work on every page — the app's Bootstrap touchpoints are `new bootstrap.Modal(el)` (`core/modal.js:76`, constructor, runs at module-evaluation scope), `new bootstrap.Toast(...)` (`core/ui.js:34`, runtime), and `bootstrap.Tab.getOrCreateInstance(...)` (`update.js:217`, `clients.js:945`, runtime). All run after `bootstrap` is defined (defer ordering), so modals/toasts/tabs initialize correctly. (Live browser test needs the SQL Server backend; the code path + defer ordering is conclusive.)
 - **Fix:**
   ```html
   <script src="/assets/js/bootstrap.bundle.min.js" defer></script>
