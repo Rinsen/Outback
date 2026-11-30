@@ -61,6 +61,11 @@ public class UserService : IUserService
         return users;
     }
 
+    public Task<int> CountAsync()
+    {
+        return _identityStorage.CountAsync();
+    }
+
     public async Task<User> GetAsync(Guid identityId)
     {
         var identity = await GetIdentityOrThrow(identityId);

@@ -31,6 +31,7 @@ public class UserActivityServiceTests
         public Task<Identity> GetAsync(Guid identityId) => Task.FromResult(_identities[identityId]);
         public Task<Identity> TryGetAsync(Guid identityId) => Task.FromResult(_identities.TryGetValue(identityId, out var i) ? i : null);
         public Task<List<Identity>> GetAllAsync() => Task.FromResult(_identities.Values.ToList());
+        public Task<int> CountAsync() => Task.FromResult(_identities.Values.Count(m => m.Deleted is null));
         public Task UpdateAsync(Identity identity) => Task.CompletedTask;
         public Task DeleteAsync(Identity identity) => Task.CompletedTask;
     }

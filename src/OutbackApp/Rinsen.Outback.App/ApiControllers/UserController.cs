@@ -39,6 +39,16 @@ public class UserController : Controller
         return await _userService.GetAllAsync();
     }
 
+    [HttpGet("Count")]
+    [EndpointDescription("Get the number of users")]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    public async Task<ActionResult<int>> GetCount()
+    {
+        return Ok(await _userService.CountAsync());
+    }
+
     [HttpGet("{id}")]
     [EndpointDescription("Get a specific user by identity id")]
     [ProducesResponseType(200)]

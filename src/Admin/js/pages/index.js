@@ -1,98 +1,137 @@
 // js/pages/index.js
 //
-// Dashboard: the PoC "live session card". Shows what the backend reports for
-// this browser's session (name, expiration, auth state) with sign in/out and
-// refresh actions.
+// Dashboard: four equal overview boxes — the signed-in user and the number
+// of users, clients and scopes in this instance. The three count boxes are
+// links to their pages; the user box is a status box (Sign in/out also lives
+// in the top nav).
+//
+// The counts come from count-only endpoints
+// (GET /Outback/api/{User,Client,Scope}/Count) that return just the number,
+// so the backend never materializes the full item lists for the dashboard.
+// They are AdminsOnly, so the boxes show a neutral "—" with a hint when
+// signed out, when the user is not an admin, or when the backend is
+// unreachable — one failing box never breaks the others.
 
-import { loadSession, signIn, signOut } from "../layout.js";
-import { formatDateTime, escapeHtml } from "../core/ui.js";
+import { loadSession, signIn } from "../layout.js";
+import { getUserCount, getClientCount, getScopeCount } from "../api/outback.js";
+import { Toolbar } from "../core/toolbar.js";
+import { formatDateTime, escapeHtml, setButtonBusy } from "../core/ui.js";
 
-const card = document.getElementById("session-card");
+const userBody = document.querySelector("#stat-user .card-body");
+const usersBody = document.querySelector("#stat-users .card-body");
+const clientsBody = document.querySelector("#stat-clients .card-body");
+const scopesBody = document.querySelector("#stat-scopes .card-body");
 
-function bindRefresh() {
-  card.querySelectorAll("[data-action=refresh]").forEach((button) => {
-    button.addEventListener("click", refresh);
-  });
+/**
+ * Renders one box: a small label, a large value and a small sub-line. All
+ * four boxes share this structure so they stay the same size.
+ *
+ * @param {string} label
+ * @param {string} value
+ * @param {string} subHtml
+ * @returns {string} HTML
+ */
+function box(label, value, subHtml) {
+  return `
+    <div class="text-secondary small">${label}</div>
+    <div class="stat-value fw-semibold fs-3 lh-1 my-2 text-truncate">${value}</div>
+    <div class="small d-flex align-items-center gap-2 flex-wrap">${subHtml}</div>`;
 }
 
-function bindSignOut() {
-  card.querySelectorAll("[data-action=signout]").forEach((button) => {
-    button.addEventListener("click", signOut);
-  });
+// --- User box -----------------------------------------------------------------
+
+function renderUser(session, error) {
+  if (session?.isAuthenticated) {
+    userBody.innerHTML = box(
+      "Signed in as",
+      escapeHtml(session.name || "—"),
+      `
+      <span class="badge text-bg-success">Active</span>
+      <span class="text-secondary">Expires ${formatDateTime(session.expiration)}</span>`,
+    );
+    userBody.querySelector(".stat-value").title = session.name || "";
+  } else if (error) {
+    userBody.innerHTML = box(
+      "User",
+      "—",
+      '<span class="text-secondary">Backend unreachable</span>',
+    );
+  } else {
+    userBody.innerHTML = box(
+      "User",
+      "Not signed in",
+      '<button type="button" class="btn btn-sm btn-primary" data-action="signin">Sign in</button>',
+    );
+    userBody.querySelector("[data-action=signin]").addEventListener("click", signIn);
+  }
 }
 
-function renderSignedIn(session) {
-  card.innerHTML = `
-    <div class="d-flex justify-content-between align-items-start gap-2">
-      <div>
-        <h1 class="h4 mb-1">Signed in</h1>
-        <p class="text-secondary mb-0">
-          This is the session the Outback backend sees for this browser.
-        </p>
-      </div>
-      <span class="badge text-bg-success fs-6">Active</span>
-    </div>
-    <dl class="row mb-0 mt-4">
-      <dt class="col-sm-4">Name</dt>
-      <dd class="col-sm-8 fw-semibold">${escapeHtml(session.name || "—")}</dd>
-      <dt class="col-sm-4">Expires</dt>
-      <dd class="col-sm-8">${formatDateTime(session.expiration)}</dd>
-    </dl>
-    <div class="d-flex gap-2 mt-4">
-      <button type="button" class="btn btn-primary" data-action="refresh">Refresh</button>
-      <button type="button" class="btn btn-outline-secondary" data-action="signout">Sign out</button>
-    </div>`;
-  bindRefresh();
-  bindSignOut();
+// --- Count boxes (Users / Clients / Scopes) -----------------------------------
+
+/**
+ * Normalizes a settled count request to either a count or an error.
+ * @param {PromiseSettledResult<any>} settled
+ * @returns {{count: number} | {error: Error}}
+ */
+function summarize(settled) {
+  if (settled.status !== "fulfilled") return { error: settled.reason };
+  const value = settled.value;
+  const count = typeof value === "string" ? Number(value) : value;
+  if (Number.isInteger(count)) return { count };
+  return { error: new Error("Unexpected response from the API") };
 }
 
-function renderSignedOut() {
-  card.innerHTML = `
-    <div class="d-flex justify-content-between align-items-start gap-2">
-      <div>
-        <h1 class="h4 mb-1">Signed out</h1>
-        <p class="text-secondary mb-0">
-          No active session. Sign in to start using Outback.
-        </p>
-      </div>
-      <span class="badge text-bg-secondary fs-6">Inactive</span>
-    </div>
-    <div class="d-flex gap-2 mt-4">
-      <button type="button" class="btn btn-primary" data-action="signin">Sign in</button>
-      <button type="button" class="btn btn-outline-secondary" data-action="refresh">Refresh</button>
-    </div>`;
-  card.querySelector("[data-action=signin]").addEventListener("click", signIn);
-  bindRefresh();
+/** Small sub-line for a count box, based on the failure (if any). */
+function countHint(error) {
+  if (!error) return '<span class="text-secondary">View all →</span>';
+  if (error?.status === 401) return '<span class="text-secondary">Sign in to view</span>';
+  if (error?.status === 403) return '<span class="text-secondary">Requires admin rights</span>';
+  return '<span class="text-secondary">Backend unreachable</span>';
 }
 
-function renderError(error) {
-  card.innerHTML = `
-    <div class="d-flex justify-content-between align-items-start gap-2">
-      <div>
-        <h1 class="h4 mb-1">Backend unreachable</h1>
-        <p class="text-secondary mb-0">
-          The session could not be loaded. Is the Outback backend running?
-        </p>
-      </div>
-      <span class="badge text-bg-danger fs-6">Error</span>
-    </div>
-    <pre class="mt-3 mb-0 small p-2 bg-light border rounded text-break">${escapeHtml(error?.message || "Unknown error")}</pre>
-    <div class="d-flex gap-2 mt-4">
-      <button type="button" class="btn btn-primary" data-action="refresh">Try again</button>
-    </div>`;
-  bindRefresh();
+function renderCount(body, label, result) {
+  body.innerHTML = box(
+    label,
+    result.error ? "—" : String(result.count),
+    countHint(result.error),
+  );
 }
 
-function render(result) {
-  if (result.session) renderSignedIn(result.session);
-  else if (result.error) renderError(result.error);
-  else renderSignedOut();
+// --- Loading + refresh ----------------------------------------------------------
+
+const toolbar = new Toolbar(document.getElementById("dashboard-toolbar"));
+toolbar.addButton({
+  id: "refresh",
+  label: "Refresh",
+  className: "btn btn-sm btn-outline-secondary ms-auto",
+  onClick: () => refresh(),
+});
+
+let loading = false;
+
+async function loadAll() {
+  const [sessionResult, settled] = await Promise.all([
+    loadSession(),
+    Promise.allSettled([getUserCount(), getClientCount(), getScopeCount()]),
+  ]);
+  const [usersResult, clientsResult, scopesResult] = settled.map(summarize);
+  renderUser(sessionResult.session, sessionResult.error);
+  renderCount(usersBody, "Users", usersResult);
+  renderCount(clientsBody, "Clients", clientsResult);
+  renderCount(scopesBody, "Scopes", scopesResult);
 }
 
 async function refresh() {
-  const buttons = card.querySelectorAll("button");
-  buttons.forEach((button) => (button.disabled = true));
-  render(await loadSession());
+  if (loading) return;
+  loading = true;
+  const button = toolbar.getButton("refresh");
+  setButtonBusy(button, true, "Refresh", "Refreshing…");
+  try {
+    await loadAll();
+  } finally {
+    setButtonBusy(button, false, "Refresh", "Refreshing…");
+    loading = false;
+  }
 }
 
-render(await loadSession());
+loadAll();

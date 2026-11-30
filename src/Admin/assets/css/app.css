@@ -131,6 +131,25 @@ body {
   }
 }
 
+/* --- Dashboard stat cards (index.html) ---------------------------------- */
+
+/* The count boxes are anchors styled as cards: keep the card look, read as
+   links, and lift slightly on hover/focus. */
+a.stat-card {
+  color: inherit;
+  text-decoration: none;
+  transition: box-shadow 0.15s ease-in-out, transform 0.15s ease-in-out;
+}
+
+a.stat-card:hover,
+a.stat-card:focus-visible {
+  color: inherit;
+  text-decoration: none;
+  transform: translateY(-1px);
+  /* !important: overrides Bootstrap's .shadow-sm, which is also !important. */
+  box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.1) !important;
+}
+
 /* --- Sidebar as an off-canvas drawer on small screens ------------------- */
 
 @media (max-width: 991.98px) {

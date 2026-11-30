@@ -67,6 +67,12 @@ public class IdentityStorage : IIdentityStorage
                                             WHERE 
                                                 Deleted IS NULL";
 
+    private const string CountSql = @"SELECT COUNT(*) 
+                                        FROM 
+                                            Identities 
+                                        WHERE 
+                                            Deleted IS NULL";
+
     private const string UpdateSql = @"UPDATE 
                                             Identities 
                                         SET 
@@ -172,6 +178,18 @@ public class IdentityStorage : IIdentityStorage
         }
 
         return result;
+    }
+
+    public async Task<int> CountAsync()
+    {
+        using var connection = new SqlConnection(_identityOptions.ConnectionString);
+        using var command = new SqlCommand(CountSql, connection);
+
+        await connection.OpenAsync();
+
+        var result = await command.ExecuteScalarAsync();
+
+        return result is int count ? count : 0;
     }
 
     private static Identity MapIdentityFromReader(SqlDataReader reader)
