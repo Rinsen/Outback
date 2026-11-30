@@ -323,11 +323,11 @@
   ```
 
 ### ADM-015 · [P3] Fix stale "PoC" copy on the dashboard
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Location:** `src/Admin/index.html` lines 19–22
 - **Problem:** "The Clients, Scopes and Sessions pages are placeholders for now." — Clients, Scopes and Users are implemented; only Settings and the global Sessions listing remain placeholders.
 - **Acceptance criteria:**
-  - [ ] Dashboard subtitle reflects the current feature set
+  - [x] Dashboard subtitle reflects the current feature set — `index.html` now reads "Outback admin: session overview, clients, scopes, users and instance settings." (the "PoC" / "placeholders for now" copy is gone).
 - **Fix:**
   ```html
   <p class="small text-secondary mt-3 mb-0">
