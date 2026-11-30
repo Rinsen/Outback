@@ -47,6 +47,9 @@ import { escapeHtml } from "./ui.js";
  * @property {boolean} [selectable=false] Show a checkbox column.
  * @property {function(object): string} [rowKey] Identity used to keep the
  *   selection stable across setData() calls (e.g. (row) => row.id).
+ * @property {function(object): string} [rowLabel] Accessible identity for a
+ *   row, used in the selection checkbox's aria-label. Defaults to the row's
+ *   email, then name, then "row".
  * @property {number} [pageSize=10]
  * @property {number[]} [pageSizes=[10, 25, 50]]
  * @property {string} [emptyMessage="No data."]
@@ -107,6 +110,8 @@ export class Grid {
     this.selectable = !!options.selectable;
     /** @type {((row: object) => string) | null} */
     this.rowKey = options.rowKey || null;
+    /** @type {((row: object) => string) | null} */
+    this.rowLabel = options.rowLabel || null;
     this.pageSize = options.pageSize || 10;
     this.pageSizes = options.pageSizes || [10, 25, 50];
     this.emptyMessage = options.emptyMessage || "No data.";
@@ -332,7 +337,12 @@ export class Grid {
       box.type = "checkbox";
       box.className = "form-check-input";
       box.checked = isSelected;
-      box.setAttribute("aria-label", "Select row");
+      // Distinct accessible name per row: the row's identity (email/name),
+      // or a custom rowLabel() if the page supplies one.
+      const identity = this.rowLabel
+        ? this.rowLabel(row)
+        : getValue(row, "email") ?? getValue(row, "name") ?? "row";
+      box.setAttribute("aria-label", `Select ${escapeHtml(String(identity))}`);
       box.addEventListener("change", () => {
         if (box.checked) this.selected.add(row);
         else this.selected.delete(row);

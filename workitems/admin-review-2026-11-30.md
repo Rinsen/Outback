@@ -336,12 +336,12 @@
   ```
 
 ### ADM-016 · [P3] Distinct `aria-label` per grid checkbox
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Location:** `src/Admin/js/core/grid.js` line 302: `box.setAttribute("aria-label", "Select row");`
 - **Problem:** Screen-reader users hear "Select row" for every row with no way to tell them apart.
 - **Acceptance criteria:**
-  - [ ] Checkbox label includes the row's identity (email/name), escaped
-  - [ ] Optionally a `rowLabel: (row) => string` Grid option used here
+  - [x] Checkbox label includes the row's identity (email/name), escaped — `#renderRow` now builds the label as `Select ${escapeHtml(String(identity))}` where `identity` is the row's email, then name, then `"row"` (via the existing `getValue` helper); `escapeHtml` is the same helper grid.js already uses for column headers and the empty message. Grep for the old generic `"Select row"` label in `js/` returns no matches.
+  - [x] Optionally a `rowLabel: (row) => string` Grid option used here — added to the `GridOptions` typedef and constructor (`this.rowLabel = options.rowLabel || null`); when a page supplies it, the checkbox label uses `this.rowLabel(row)` instead of the email/name fallback. `scopes.js` now supplies `rowLabel: (row) => row.scopeName` (scopes have no email/name, so the fallback alone would have left them with a generic label); users and clients use the email/name fallback. `node --check` passes on `grid.js` and `scopes.js`.
 - **Fix:**
   ```js
   box.setAttribute("aria-label", `Select ${escapeHtml(String(getValue(row, "email") ?? getValue(row, "name") ?? "row"))}`);

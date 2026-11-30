@@ -77,6 +77,8 @@ const grid = new Grid(gridEl, {
   columns: COLUMNS,
   selectable: true,
   rowKey: (row) => row.id,
+  // Scopes have no email/name; the scope name is their identity.
+  rowLabel: (row) => row.scopeName,
   pageSize: 10,
   pageSizes: [10, 25, 50],
   sortKey: "scopeName",
