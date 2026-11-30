@@ -463,6 +463,11 @@
   - **Verdict:** acceptable as-is. If it is ever run on a non-loopback interface, set `API_REQUIRE_SECURE=1` and put it behind TLS.
 
 ### ADM-027 · [P3] MC-10 — `window.ADMIN_API_BASE` hook
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Check:** If ever used to point the app at a different origin, the backend must send CORS headers with `credentials` allowed. The current same-origin production topology avoids this — keep it that way.
-- **Result:** _pending_
+- **Result:** ✅ Same-origin topology confirmed; the cross-origin hook is inert (fails closed). Verified by code inspection (2026-11-30):
+  - **Same-origin by default:** `js/core/config.js:10–11` — `API_BASE = (typeof window !== "undefined" && window.ADMIN_API_BASE) || ""`. Nothing in the app sets `window.ADMIN_API_BASE` at runtime (`grep src/Admin for ADMIN_API_BASE` = only the `config.js` reference; `tools/generate-clients.mjs:33` uses a *different*, build-time var `ADMIN_API_BASE_URL` to fetch the OpenAPI docs — it does not inject a runtime script). So `API_BASE` is `""`, and `js/core/http.js:43` (`new URL(API_BASE + path, window.location.origin)`) resolves every call same-origin. Production serves the app same-origin behind a Kubernetes load balancer (`src/Admin/README.md:192–198`). ✅
+  - **The hook is inert cross-origin (safe failure):** if `window.ADMIN_API_BASE` were pointed at a different origin, two independent controls stop it from silently working and leaking the session cookie —
+    - `js/core/http.js:88` sets `credentials: "same-origin"`, so the session cookie is **not** sent cross-origin → 401 on every authenticated call;
+    - the admin API sends **no** CORS headers: `grep src/ for UseCors|AddCors` matches only the IdP's public OIDC/OAuth endpoints (`WellKnownController.cs:42,95`, `OAuthController.cs:208,328–348`), which emit `Access-Control-Allow-Origin` only for a client's explicitly configured `AllowedCorsOrigins` (`OAuthController.cs:338–340`) — that is OIDC CORS for OAuth clients, not admin-API CORS. The browser would block the cross-origin response regardless.
+  - **Recommendation (keep as-is):** preserve the same-origin topology. If cross-origin is ever required, it needs **both**: (a) `credentials: "same-origin"` → `"include"` in `http.js`, and (b) admin-API CORS with `AllowCredentials()` + an explicit origin (never `*`) + the required methods/headers. Note the session cookie is `SameSite=Lax` (ADM-019), which independently blocks cross-*site* credentialed requests — a further reason cross-origin is a poor fit for this cookie-auth app.
