@@ -710,7 +710,7 @@ function fillSecretsEditor(secrets) {
     row.innerHTML = `
       <div class="col-md-4"><code class="text-secondary">${escapeHtml(secret.secret || "****")}</code></div>
       <div class="col-md-6">
-        <input class="form-control form-control-sm" data-secret-desc placeholder="Description">
+        <input class="form-control form-control-sm" data-secret-desc aria-label="Secret description" placeholder="Description">
       </div>`;
     row.querySelector("[data-secret-desc]").value = secret.description ?? "";
     row.appendChild(secretRemoveCell());
@@ -731,10 +731,10 @@ addSecretButton.addEventListener("click", async () => {
   row.className = "row g-2 align-items-center mb-2 secret-row";
   row.innerHTML = `
     <div class="col-md-4">
-      <input class="form-control form-control-sm" data-new-secret placeholder="Secret value">
+      <input class="form-control form-control-sm" data-new-secret aria-label="Secret value" placeholder="Secret value">
     </div>
     <div class="col-md-6">
-      <input class="form-control form-control-sm" data-secret-desc placeholder="Description">
+      <input class="form-control form-control-sm" data-secret-desc aria-label="Secret description" placeholder="Description">
     </div>`;
   row.querySelector("[data-new-secret]").value = value;
   row.appendChild(secretRemoveCell());

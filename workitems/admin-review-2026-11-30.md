@@ -218,12 +218,12 @@
   ```
 
 ### ADM-009 · [P2] Give generated form inputs accessible names
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Location:** `src/Admin/js/pages/clients.js` secrets editor lines 718–722 and 740–746; `src/Admin/js/core/list-editor.js` field inputs
 - **Problem:** Inputs identified only by `placeholder` — screen readers announce "edit text" with no context, and the placeholder vanishes on focus.
 - **Acceptance criteria:**
-  - [ ] Every input created by `list-editor.js` and the secrets editor has an `aria-label` (or a visually-hidden `<label>`)
-  - [ ] No input in generated modals relies on `placeholder` alone (grep for `placeholder=` in `js/`)
+  - [x] Every input created by `list-editor.js` and the secrets editor has an `aria-label` (or a visually-hidden `<label>`) — `list-editor.js` `#buildInput()` now sets `aria-label` to the field label; all three secrets-editor inputs (`fillSecretsEditor` description + the add-secret handler's value + description) now have `aria-label`s
+  - [x] No input in generated modals relies on `placeholder` alone — `grep js/ for placeholder=` = 5 matches: the 3 secrets-editor inputs (now `aria-label`'d) and 2 `scopes.js` audience inputs that already have proper `<label for>` associations. Cross-checked all 43 `id`-based inputs in `users.js`/`clients.js`/`scopes.js` — every one has a matching `<label for>`. Grid checkboxes already had `aria-label`s.
 - **Fix:**
   ```js
   // clients.js — fillSecretsEditor()
