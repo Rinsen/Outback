@@ -104,19 +104,11 @@ const grid = new Grid(gridEl, {
   sortDir: "asc",
   emptyMessage: EMPTY_MESSAGE,
   onSelectionChange: updateSelectionButtons,
-});
-
-// Double-click a row to open the user (the Update modal shows every field).
-// The checkbox cell is excluded so selection clicks never open a modal.
-grid.tbodyEl.addEventListener("dblclick", (event) => {
-  const tr = event.target.closest("tr");
-  if (!tr || event.target.closest(".grid-check-cell")) return;
-  for (const [row, rowEl] of grid.rowEls) {
-    if (rowEl === tr) {
-      openUpdateModal(row);
-      return;
-    }
-  }
+  // Double-click a row, or press Enter/Space with the row focused, to open
+  // the user (the Update modal shows every field). The Grid wires the
+  // activation up and excludes the checkbox cell so selection never opens a
+  // modal.
+  onRowOpen: (row) => openUpdateModal(row),
 });
 
 // --- Selection-driven button enablement -------------------------------------

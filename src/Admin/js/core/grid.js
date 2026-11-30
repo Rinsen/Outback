@@ -17,6 +17,7 @@
 //     pageSizes: [10, 25, 50],
 //     emptyMessage: "No clients yet.",
 //     onSelectionChange: (selected) => {},
+//     onRowOpen: (row) => openDetails(row),
 //   });
 //   grid.setData(rows);
 //   grid.getSelected();
@@ -50,6 +51,9 @@ import { escapeHtml } from "./ui.js";
  * @property {number[]} [pageSizes=[10, 25, 50]]
  * @property {string} [emptyMessage="No data."]
  * @property {function(object[]): void} [onSelectionChange]
+ * @property {function(object): void} [onRowOpen] Called when a row is
+ *   activated (double-click, or Enter/Space while the row is focused). When
+ *   set, rows are focusable and keyboard-activatable.
  * @property {string} [sortKey] Initial sort column.
  * @property {"asc"|"desc"} [sortDir="asc"]
  */
@@ -108,6 +112,8 @@ export class Grid {
     this.emptyMessage = options.emptyMessage || "No data.";
     /** @type {((selected: object[]) => void) | null} */
     this.onSelectionChange = options.onSelectionChange || null;
+    /** @type {((row: object) => void) | null} */
+    this.onRowOpen = options.onRowOpen || null;
 
     this.sortKey = options.sortKey || null;
     this.sortDir = options.sortDir || "asc";
@@ -297,6 +303,28 @@ export class Grid {
     const isSelected = this.selected.has(row);
     if (isSelected) tr.classList.add("grid-row-selected");
 
+    if (this.onRowOpen) {
+      tr.tabIndex = 0;
+      // Accessible name: the first column's value (usually the name/ID).
+      const first = this.columns[0];
+      if (first) {
+        const name = getValue(row, first.key);
+        if (name != null && name !== "") tr.setAttribute("aria-label", String(name));
+      }
+      tr.addEventListener("dblclick", (event) => {
+        // The checkbox cell is excluded so selection clicks never open a row.
+        if (event.target.closest(".grid-check-cell")) return;
+        this.#openRow(row);
+      });
+      tr.addEventListener("keydown", (event) => {
+        if (event.key !== "Enter" && event.key !== " ") return;
+        // Let the checkbox keep its native Space/Enter behavior.
+        if (event.target.closest(".grid-check-cell")) return;
+        event.preventDefault();
+        this.#openRow(row);
+      });
+    }
+
     if (this.selectable) {
       const td = document.createElement("td");
       td.className = "grid-check-cell";
@@ -401,6 +429,11 @@ export class Grid {
     }
     this.page = 1;
     this.render();
+  }
+
+  /** Activates a row (double-click or Enter/Space). No-op if no onRowOpen. */
+  #openRow(row) {
+    if (this.onRowOpen) this.onRowOpen(row);
   }
 
   #selectPage(on) {

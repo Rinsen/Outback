@@ -184,15 +184,15 @@
 ## Area 2 — Maintenance & Refactoring
 
 ### ADM-008 · [P2] Grid rows must be openable by keyboard
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Location:** `src/Admin/js/pages/users.js:110–119` (same pattern in `clients.js`, `scopes.js`); page copy in `users.html` line 16
 - **Problem:** "Double-click a row to open" is mouse-only. Keyboard and screen-reader users cannot open a row; rows are not focusable and there is no visible affordance.
 - **Acceptance criteria:**
-  - [ ] `Grid` accepts an `onRowOpen: (row) => void` option and wires `dblclick` + `Enter`/`Space` internally
-  - [ ] Rows are focusable (`tabindex="0"`) with a sensible accessible name
-  - [ ] Checkbox cell excluded from open-on-activate (as today)
-  - [ ] All three grid pages (users, clients, scopes) migrated off the ad-hoc `tbody` dblclick listener
-  - [ ] Page subtitles updated to mention Enter/Space
+  - [x] `Grid` accepts an `onRowOpen: (row) => void` option and wires `dblclick` + `Enter`/`Space` internally — `grid.js` constructor stores `onRowOpen`; `#renderRow()` adds `dblclick` + `keydown` (Enter/Space) listeners and an `#openRow()` dispatcher
+  - [x] Rows are focusable (`tabindex="0"`) with a sensible accessible name — `tr.tabIndex = 0` and `aria-label` set to the first column's value (the name/ID)
+  - [x] Checkbox cell excluded from open-on-activate (as today) — both `dblclick` and `keydown` bail on `event.target.closest(".grid-check-cell")`; the keydown path also skips `preventDefault()` so the checkbox keeps its native Space/Enter toggle
+  - [x] All three grid pages (users, clients, scopes) migrated off the ad-hoc `tbody` dblclick listener — each now passes `onRowOpen: (row) => openUpdateModal(row)`; `grep js/pages for dblclick|rowEls|tbodyEl` = no matches
+  - [x] Page subtitles updated to mention Enter/Space — `users.html`, `clients.html`, `scopes.html` now read "Double-click a row — or focus it and press Enter/Space — to open …"
 - **Fix:**
   ```js
   // grid.js — constructor option: onRowOpen: (row) => void

@@ -91,20 +91,11 @@ const grid = new Grid(gridEl, {
       selected.length ? `Delete (${selected.length})` : "Delete",
     );
   },
-});
-
-// Double-click a row to open the scope (the Update modal shows every
-// field and the claims). The checkbox cell is excluded so selection
-// clicks never open a modal.
-grid.tbodyEl.addEventListener("dblclick", (event) => {
-  const tr = event.target.closest("tr");
-  if (!tr || event.target.closest(".grid-check-cell")) return;
-  for (const [row, rowEl] of grid.rowEls) {
-    if (rowEl === tr) {
-      openUpdateModal(row);
-      return;
-    }
-  }
+  // Double-click a row, or press Enter/Space with the row focused, to open
+  // the scope (the Update modal shows every field and the claims). The Grid
+  // wires the activation up and excludes the checkbox cell so selection
+  // never opens a modal.
+  onRowOpen: (row) => openUpdateModal(row),
 });
 
 // Toolbar. Create button first, then the selection-driven actions
