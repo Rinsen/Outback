@@ -147,6 +147,8 @@ export function initTotpTab({ getRow, contentEl, loadUsers }) {
       try {
         const result = await postUserIdTotpEnable(row.identityId);
         const secret = result?.secret || "";
+        // `row` is the modal's copy (see update.js openUpdateModal), so this
+        // updates the modal's state — not the grid's live row object.
         row.twoFactorTotpEnabled = true;
         contentEl.innerHTML = `
         <div class="d-flex align-items-center gap-2 mb-3">
@@ -194,6 +196,7 @@ export function initTotpTab({ getRow, contentEl, loadUsers }) {
       setButtonBusy(confirmBtn, true, "Disable 2FA", "Disabling…");
       try {
         await postUserIdTotpDisable(row.identityId);
+        // Updates the modal's copy (not the grid's live row object).
         row.twoFactorTotpEnabled = false;
         paintTotpView("off");
         toast(row.email || "user", { variant: "success", title: "2FA disabled." });

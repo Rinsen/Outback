@@ -342,7 +342,10 @@ export function initUpdatePage({ loadUsers }) {
 
   function openUpdateModal(row) {
     if (updateBusy) return;
-    updateRow = row;
+    // Store a copy, not the grid's live row object: the modal's tabs (2FA
+    // enable/disable) update this state after API calls, and they must not
+    // write into the grid's data (which loadUsers() replaces anyway).
+    updateRow = { ...row };
     updateModal.setTitle(`Update ${fullName(row)}`);
     updateForm.reset();
     updateForm.classList.remove("was-validated");
@@ -355,7 +358,7 @@ export function initUpdatePage({ loadUsers }) {
     grantsEmptyEl.classList.add("d-none");
     passwordTab.reset();
     passwordTab.setTarget(row);
-    totpTab.render(row);
+    totpTab.render(updateRow);
     updateModal.show();
     fillUpdateForm(row);
     resetToGeneralTab();

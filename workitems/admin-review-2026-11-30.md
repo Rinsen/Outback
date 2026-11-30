@@ -276,20 +276,20 @@
   ```
 
 ### ADM-012 · [P3] Stop mutating the grid's live row from the modal
-- **Status:** Open
-- **Location:** `src/Admin/js/pages/users.js`, enable handler line 960: `updateRow.twoFactorTotpEnabled = true;`
+- **Status:** Done (2026-11-30)
+- **Location:** `src/Admin/js/pages/users/update.js` `openUpdateModal()` (assignment); `src/Admin/js/pages/users/totp.js` enable/disable handlers (mutations). (Post-ADM-011 split; was `users.js` line 960.)
 - **Problem:** `updateRow` is the grid's live row reference; the modal writes state into it directly, and the same handler triggers `loadUsers()` which replaces the grid's data — modal and grid can transiently disagree.
 - **Acceptance criteria:**
-  - [ ] `openUpdateModal(row)` stores a copy (`updateRow = { ...row }`)
-  - [ ] Mutations after API calls update the copy from the response, not the grid object
-  - [ ] TOTP enable/disable flows re-verified
+  - [x] `openUpdateModal(row)` stores a copy (`updateRow = { ...row }`) — `update.js` now does `updateRow = { ...row }` with a comment explaining why.
+  - [x] Mutations after API calls update the copy from the response, not the grid object — `totp.js` enable/disable handlers mutate `row = getRow()`, and `getRow()` returns `updateRow` (the copy), so the grid's live row is never written.
+  - [x] TOTP enable/disable flows re-verified — both handlers read the row via `getRow()` (the copy), call the API, set `twoFactorTotpEnabled` on the copy, repaint the tab, and call `loadUsers()` (which replaces the grid's data with fresh objects). The grid's live row object is never mutated; `node --check` passes on `update.js` and `totp.js`.
 - **Fix:**
   ```js
-  function openUpdateModal(row) {
-    updateRow = { ...row }; // copy, not the grid's live object
-  }
-  // after postUserIdTotpEnable succeeds:
-  updateRow = { ...updateRow, twoFactorTotpEnabled: true };
+  // update.js — openUpdateModal(row)
+  updateRow = { ...row }; // copy, not the grid's live object
+
+  // totp.js — after postUserIdTotpEnable / postUserIdTotpDisable succeeds
+  row.twoFactorTotpEnabled = true;  // row === getRow() === the copy
   ```
 
 ### ADM-013 · [P3] Add `defer` to `bootstrap.bundle.min.js`
