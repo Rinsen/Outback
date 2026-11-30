@@ -427,9 +427,18 @@
   - **`GET …/Random/{count}` is server-random:** `RandomController.Get` → `Rinsen.IdentityProvider.RandomStringGenerator.GetRandomString` (`RandomStringGenerator.cs:8–16`) draws bytes from `System.Security.Cryptography.RandomNumberGenerator` (CSPRNG) and Base64Url-encodes them. (The `Rinsen.Outback.Helpers` variant is the same.)
 
 ### ADM-024 · [P3] MC-7 — TOTP secret storage
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Check:** Verify the backend stores the TOTP secret hashed/encrypted and that the one-time secret returned by `Totp/Enable` is not retrievable again (the UI's "shown only once" promise depends on this).
-- **Result:** _pending_
+- **Result:** ⚠️ Both parts of the check fail. Verified by code inspection (2026-11-30):
+  - **Stored raw, neither hashed nor encrypted:** `LocalAccountStorage.cs:165` binds the secret as a plain `byte[]` (`AddWithNullableValue("@SharedTotpSecret", localAccount.SharedTotpSecret)` → varbinary) and reads it back raw at line 272 (`(byte[])reader["SharedTotpSecret"]`). No KDF/encryption anywhere in the path. (Hashing is not an option — the secret must stay verifiable — so the control is encryption at rest, which is absent.)
+  - **Re-retrievable — "shown only once" is not enforced server-side:**
+    - Admin API: `POST {id}/Totp/Enable` (`UserController.cs:94–105`) → `UserService.EnableTotpAsync` (`UserService.cs:182–200`) generates a 64-byte CSPRNG secret **only if absent** (lines 188–193) and returns `Base32Encoding.ToString(localAccount.SharedTotpSecret)` (line 199) — re-invoking the endpoint returns the **same** secret. An admin can therefore enroll their own authenticator for any user at any time, and the endpoint has **no audit logging** (the self-service path does: `IdentityController.cs:307` logs `TotpEnabled`).
+    - Self-service: `GET /Identity/EnableTotp` (`IdentityController.cs:302–315`) → `LocalAccountService.EnableTotp` (`LocalAccountService.cs:165–175`) returns the stored secret in Base32 (line 168).
+    - `LocalAccountService.CreateAsync` (lines 45–75) pre-generates a 64-byte TOTP secret for **every** new account (lines 48–50, 57).
+    - `UserService.DisableTotpAsync` (lines 202–211) only clears `TwoFactorTotpEnabled` — the raw secret **remains in the DB** after TOTP is disabled.
+  - **What is protected:** the TOTP *codes* — `LoginService.ConfirmTotpCode` (`LoginService.cs:160–197`) verifies with `new Totp(localAccount.SharedTotpSecret)` (line 196) and rejects replays via `UsedTotpLogStorage.HasBeenUsedAsync` (line 189 → `TotpCodeAlreadyUsedException`, line 193); used codes are logged (line 199) and stale entries pruned (line 187).
+  - **Mitigations today:** the admin route requires an `AdminsOnly` session (ADM-022); the self-service route requires the user's own password + session. But a DB compromise yields every TOTP secret in plaintext, and any admin session can silently re-fetch a user's secret.
+  - **Recommendations (backend):** (1) encrypt the secret at rest (e.g., AES-GCM with a key from a KMS/secret manager) in the storage layer; (2) wipe `SharedTotpSecret` on `DisableTotpAsync`; (3) audit-log every `EnableTotp` retrieval on the admin path (parity with `IdentityController.cs:307`); (4) product decision on re-issue semantics — if "shown only once" is a hard promise, regenerate the secret on each `EnableTotp` (breaks previously enrolled authenticators) or track a `TotpSecretShown` flag.
 
 ### ADM-025 · [P3] MC-8 — Rate limiting / lockout
 - **Status:** Open
