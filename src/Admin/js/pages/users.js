@@ -871,7 +871,7 @@ function totpSecretHtml(secret) {
         role="img"
         aria-label="TOTP QR code"
       ></div>
-      <div class="input-group mb-0" style="max-width: 320px;">
+      <div class="input-group mb-0 totp-secret-group">
         <code class="form-control font-monospace text-break">${escapeHtml(secret)}</code>
         <button type="button" class="btn btn-outline-secondary totp-copy" title="Copy to clipboard">Copy</button>
       </div>

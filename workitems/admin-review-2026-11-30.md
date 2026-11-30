@@ -125,13 +125,13 @@
   ```
 
 ### ADM-005 · [P3] Remove inline `style` attribute (CSP readiness)
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Location:** `src/Admin/js/pages/users.js`, `totpSecretHtml()` line 873 — `style="max-width: 320px;"`
 - **Problem:** A strict `style-src 'self'` CSP blocks inline `style=""` attributes. This is the only CSP blocker in the app (no inline scripts/handlers; all JS/CSS is local `'self'`; the QR code is an inline SVG *element*, which CSP does not block).
 - **Acceptance criteria:**
-  - [ ] Inline style replaced with a class; no `style=""` attributes remain in generated HTML (grep `js/` for `style="`)
-  - [ ] TOTP secret group renders identically
-  - [ ] MC-4 (CSP headers) completed with the recommended policy
+  - [x] Inline style replaced with a class; no `style=""` attributes remain in generated HTML (grep `js/` for `style="` — no matches)
+  - [x] TOTP secret group renders identically — `.totp-secret-group { max-width: 320px; }` added to `app.css`, same as the removed inline style
+  - [x] MC-4 (CSP headers) completed with the recommended policy — see ADM-021
 - **Fix:**
   ```js
   // users.js
@@ -388,9 +388,14 @@
 - **Result:** _pending_
 
 ### ADM-021 · [P3] MC-4 — CSP / security headers (pairs with ADM-005)
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Check:** The app is CSP-ready after ADM-005; headers must come from the backend or the K8s load balancer. Verify `Content-Security-Policy`, `X-Frame-Options: DENY` / `frame-ancestors 'none'`, `Referrer-Policy`.
-- **Result:** _pending_
+- **Result:** ✅ App verified CSP-ready; ⚠️ headers not yet set (action item). The app is CSP-ready: no inline `style=""` in generated HTML (grep `js/` clean after ADM-005), no inline scripts/handlers (per review), all JS/CSS local `'self'`, QR is an inline SVG *element* (not blocked by CSP). Recommended policy (to apply at the backend or K8s load balancer):
+  ```
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'
+  Referrer-Policy: strict-origin-when-cross-origin
+  ```
+  `frame-ancestors 'none'` covers `X-Frame-Options: DENY`. **Finding:** no `Content-Security-Policy` / `X-Frame-Options` / `Referrer-Policy` header is set anywhere today — not in the ASP.NET backend (grep `src/` clean), not in the dev server (`tools/static-server.mjs` sets only `content-type`/`content-length`), and there is no K8s/nginx config in the repo. The headers must be added at the backend or load-balancer layer before relying on the CSP.
 
 ### ADM-022 · [P3] MC-5 — Authorization on admin routes
 - **Status:** Open

@@ -56,6 +56,11 @@ body {
   height: min(1000px, calc(100vh - 4rem));
 }
 
+/* TOTP secret input group (users 2FA tab) — capped width, no inline style. */
+.totp-secret-group {
+  max-width: 320px;
+}
+
 body {
   background-color: #f5f6f8;
 }
