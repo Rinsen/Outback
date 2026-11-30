@@ -433,7 +433,11 @@ export class Grid {
 
   /** Activates a row (double-click or Enter/Space). No-op if no onRowOpen. */
   #openRow(row) {
-    if (this.onRowOpen) this.onRowOpen(row);
+    if (!this.onRowOpen) return;
+    // Open-on-activate used to rely on `user-select: none`; now clear any
+    // text selection so double-clicking a row doesn't leave one behind.
+    window.getSelection()?.removeAllRanges();
+    this.onRowOpen(row);
   }
 
   #selectPage(on) {

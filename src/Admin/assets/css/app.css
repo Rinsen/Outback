@@ -7,11 +7,6 @@ body {
 
 /* --- Grid (js/core/grid.js) ---------------------------------------------- */
 
-/* Rows are double-clicked to open a client; don't let that select text. */
-.grid table {
-  user-select: none;
-}
-
 .grid-sort-btn {
   background: none;
   border: 0;

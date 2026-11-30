@@ -306,13 +306,13 @@
   ```
 
 ### ADM-014 · [P3] Restore text selection in grids
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Location:** `src/Admin/assets/css/app.css` lines 10–13 (`.grid table { user-select: none; }`)
 - **Problem:** Disabling selection so double-click doesn't select text also prevents copying emails, phone numbers and client IDs — a core admin task.
 - **Acceptance criteria:**
-  - [ ] `user-select: none` rule removed
-  - [ ] Open-on-activate handler clears the selection (`window.getSelection()?.removeAllRanges()`)
-  - [ ] Double-click still opens the row without leaving a text selection
+  - [x] `user-select: none` rule removed — the `.grid table { user-select: none; }` rule (and its comment) is deleted from `app.css`; grep for `user-select` in `src/Admin` now matches only Bootstrap's own `.btn` rule in `bootstrap.min.css` (vendor code, unrelated) and an explanatory comment in `grid.js`.
+  - [x] Open-on-activate handler clears the selection — `grid.js` `#openRow` (the single funnel for both the `dblclick` and Enter/Space `keydown` handlers) now calls `window.getSelection()?.removeAllRanges()` before invoking `onRowOpen`.
+  - [x] Double-click still opens the row without leaving a text selection — both activation paths (`#renderRow`'s `dblclick` listener at grid.js:314 and `keydown` at grid.js:319) route through `#openRow`, so the selection is cleared on every activation; `node --check src/Admin/js/core/grid.js` passes.
 - **Fix:**
   ```css
   /* app.css — remove the .grid table { user-select: none; } rule */
