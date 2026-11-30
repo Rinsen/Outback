@@ -12,6 +12,7 @@ public interface IUserService
     Task UpdateAsync(Guid identityId, string givenName, string surname, string email, string phoneNumber, bool isAdministrator, bool isDisabled);
     Task ResetPasswordAsync(Guid identityId, string newPassword);
     Task<string> EnableTotpAsync(Guid identityId);
+    Task<string> RotateTotpAsync(Guid identityId);
     Task DisableTotpAsync(Guid identityId);
     Task DeleteAsync(Guid identityId);
 }

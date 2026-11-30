@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Rinsen.IdentityProvider;
 using Rinsen.Outback.App.Models;
 
@@ -92,11 +93,13 @@ public class UserController : Controller
     }
 
     [HttpPost("{id}/Totp/Enable")]
-    [EndpointDescription("Enable TOTP two-factor authentication for a user and return the base32 secret")]
+    [EndpointDescription("Enable TOTP two-factor authentication for a user and return the base32 secret (revealed only once)")]
+    [EnableRateLimiting(RateLimitingPolicies.Credentials)]
     [ProducesResponseType(200)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]
     [ProducesResponseType(404)]
+    [ProducesResponseType(409)]
     public async Task<ActionResult<EnableTotpResult>> EnableTotp(Guid id)
     {
         var secret = await _userService.EnableTotpAsync(id);
@@ -104,8 +107,23 @@ public class UserController : Controller
         return Ok(new EnableTotpResult { Secret = secret, Issuer = _identityOptions.TotpIssuer });
     }
 
+    [HttpPost("{id}/Totp/Rotate")]
+    [EndpointDescription("Rotate the user's TOTP secret: issue a fresh secret (revealed once) and invalidate the previous one")]
+    [EnableRateLimiting(RateLimitingPolicies.Credentials)]
+    [ProducesResponseType(200)]
+    [ProducesResponseType(401)]
+    [ProducesResponseType(403)]
+    [ProducesResponseType(404)]
+    public async Task<ActionResult<EnableTotpResult>> RotateTotp(Guid id)
+    {
+        var secret = await _userService.RotateTotpAsync(id);
+
+        return Ok(new EnableTotpResult { Secret = secret, Issuer = _identityOptions.TotpIssuer });
+    }
+
     [HttpPost("{id}/Totp/Disable")]
-    [EndpointDescription("Disable TOTP two-factor authentication for a user")]
+    [EndpointDescription("Disable TOTP two-factor authentication for a user (wipes the stored secret)")]
+    [EnableRateLimiting(RateLimitingPolicies.Credentials)]
     [ProducesResponseType(200)]
     [ProducesResponseType(401)]
     [ProducesResponseType(403)]

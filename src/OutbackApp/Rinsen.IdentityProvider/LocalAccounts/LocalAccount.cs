@@ -16,6 +16,10 @@ public class LocalAccount
 
     public byte[] SharedTotpSecret { get; set; } = Array.Empty<byte>();
 
+    // ADM-024: set the first time the TOTP secret is returned to a caller
+    // (the "shown only once" promise). Null until the secret has been revealed.
+    public DateTimeOffset? TotpSecretRevealedAt { get; set; }
+
     public DateTimeOffset? TwoFactorEmailEnabled { get; set; }
 
     public DateTimeOffset? TwoFactorSmsEnabled { get; set; }

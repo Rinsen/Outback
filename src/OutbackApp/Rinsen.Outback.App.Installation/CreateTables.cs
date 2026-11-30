@@ -47,7 +47,11 @@ public class CreateTables : DatabaseVersion
         localAccountsTable.AddColumn(m => m.LoginId, 256).Unique("UQ_LocalAccounts_LoginId");
         localAccountsTable.AddColumn(m => m.PasswordHash, 16);
         localAccountsTable.AddColumn(m => m.PasswordSalt, 16);
-        localAccountsTable.AddColumn(m => m.SharedTotpSecret, length: 64);
+        // ADM-024: the TOTP secret is encrypted at rest (versioned 1-byte prefix +
+        // Data Protection ciphertext), so it no longer fits a fixed varbinary(64).
+        localAccountsTable.AddColumn(m => m.SharedTotpSecret);
+        // ADM-024: reveal-once flag — set the first time the secret is returned.
+        localAccountsTable.AddColumn(m => m.TotpSecretRevealedAt);
         localAccountsTable.AddColumn(m => m.TwoFactorTotpEnabled);
         localAccountsTable.AddColumn(m => m.TwoFactorSmsEnabled);
         localAccountsTable.AddColumn(m => m.TwoFactorEmailEnabled);

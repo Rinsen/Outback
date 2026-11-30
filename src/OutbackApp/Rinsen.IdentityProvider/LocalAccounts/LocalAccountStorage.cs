@@ -1,6 +1,8 @@
 ﻿using System;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.SqlClient;
 using System.Collections.Generic;
+using System.Security.Cryptography;
 using System.Threading.Tasks;
 using Rinsen.IdentityProvider.Exceptions;
 
@@ -9,7 +11,14 @@ namespace Rinsen.IdentityProvider.LocalAccounts;
 public class LocalAccountStorage : ILocalAccountStorage
 {
     private readonly IdentityOptions _identityOptions;
-    
+
+    // ADM-024: the TOTP secret is encrypted at rest. The protector is purpose-scoped
+    // so its keys are separate from any other Data Protection usage. The stored
+    // format is a versioned 1-byte prefix + ciphertext, which allows future key
+    // rotation and detection of legacy (raw) values.
+    private const byte TotpSecretVersion = 1;
+    private readonly IDataProtector _totpSecretProtector;
+
     private const string InsertSql = @"INSERT INTO LocalAccounts 
                                         (Created,
                                         FailedLoginCount,
@@ -21,6 +30,7 @@ public class LocalAccountStorage : ILocalAccountStorage
                                         PasswordSalt,
                                         Updated,
                                         SharedTotpSecret,
+                                        TotpSecretRevealedAt,
                                         TwoFactorTotpEnabled,
                                         TwoFactorSmsEnabled,
                                         TwoFactorEmailEnabled,
@@ -37,6 +47,7 @@ public class LocalAccountStorage : ILocalAccountStorage
                                         @PasswordSalt,
                                         @Updated,
                                         @SharedTotpSecret,
+                                        @TotpSecretRevealedAt,
                                         @TwoFactorTotpEnabled,
                                         @TwoFactorSmsEnabled,
                                         @TwoFactorEmailEnabled,
@@ -55,6 +66,7 @@ public class LocalAccountStorage : ILocalAccountStorage
                                         PasswordSalt,
                                         Updated,
                                         SharedTotpSecret,
+                                        TotpSecretRevealedAt,
                                         TwoFactorTotpEnabled,
                                         TwoFactorSmsEnabled,
                                         TwoFactorEmailEnabled,
@@ -76,6 +88,7 @@ public class LocalAccountStorage : ILocalAccountStorage
                                         PasswordSalt,
                                         Updated,
                                         SharedTotpSecret,
+                                        TotpSecretRevealedAt,
                                         TwoFactorTotpEnabled,
                                         TwoFactorSmsEnabled,
                                         TwoFactorEmailEnabled,
@@ -97,6 +110,7 @@ public class LocalAccountStorage : ILocalAccountStorage
                                         PasswordSalt,
                                         Updated,
                                         SharedTotpSecret,
+                                        TotpSecretRevealedAt,
                                         TwoFactorTotpEnabled,
                                         TwoFactorSmsEnabled,
                                         TwoFactorEmailEnabled,
@@ -128,6 +142,7 @@ public class LocalAccountStorage : ILocalAccountStorage
                                     PasswordSalt = @PasswordSalt,
                                     Updated = @Updated,
                                     SharedTotpSecret = @SharedTotpSecret,
+                                    TotpSecretRevealedAt = @TotpSecretRevealedAt,
                                     TwoFactorTotpEnabled = @TwoFactorTotpEnabled,
                                     TwoFactorSmsEnabled = @TwoFactorSmsEnabled,
                                     TwoFactorEmailEnabled = @TwoFactorEmailEnabled,
@@ -137,9 +152,50 @@ public class LocalAccountStorage : ILocalAccountStorage
                                     Id = @Id";
 
 
-    public LocalAccountStorage(IdentityOptions identityOptions)
+    public LocalAccountStorage(IdentityOptions identityOptions, IDataProtectionProvider dataProtectionProvider)
     {
         _identityOptions = identityOptions;
+        _totpSecretProtector = dataProtectionProvider.CreateProtector("outback.totp-secret");
+    }
+
+    // ADM-024: encrypt a raw TOTP secret for storage. An empty secret (no TOTP)
+    // is stored as an empty varbinary so the column stays NOT NULL.
+    internal byte[] EncodeTotpSecret(byte[] secret)
+    {
+        if (secret.Length == 0)
+        {
+            return Array.Empty<byte>();
+        }
+
+        var ciphertext = _totpSecretProtector.Protect(secret);
+        var encoded = new byte[ciphertext.Length + 1];
+        encoded[0] = TotpSecretVersion;
+        ciphertext.CopyTo(encoded, 1);
+        return encoded;
+    }
+
+    // ADM-024: decrypt a stored TOTP secret. A 64-byte value is unambiguously a
+    // legacy raw secret (the pre-encryption column was varbinary(64)); it is
+    // returned as-is and transparently re-encrypted on the next write — the same
+    // "transparent re-derive" pattern used for client secrets (SEC-013).
+    internal byte[] DecodeTotpSecret(byte[] stored)
+    {
+        if (stored.Length == 0)
+        {
+            return Array.Empty<byte>();
+        }
+
+        if (stored.Length == 64)
+        {
+            return stored;
+        }
+
+        if (stored.Length < 2 || stored[0] != TotpSecretVersion)
+        {
+            throw new CryptographicException($"Unrecognized TOTP secret format (length {stored.Length}, first byte 0x{stored[0]:x2}).");
+        }
+
+        return _totpSecretProtector.Unprotect(stored.AsSpan(1).ToArray());
     }
 
     public async Task CreateAsync(LocalAccount localAccount)
@@ -162,7 +218,8 @@ public class LocalAccountStorage : ILocalAccountStorage
             command.Parameters.Add(new SqlParameter("@PasswordHash", localAccount.PasswordHash));
             command.Parameters.Add(new SqlParameter("@PasswordSalt", localAccount.PasswordSalt));
             command.Parameters.Add(new SqlParameter("@Updated", localAccount.Updated));
-            command.Parameters.AddWithNullableValue("@SharedTotpSecret", localAccount.SharedTotpSecret);
+            command.Parameters.AddWithNullableValue("@SharedTotpSecret", EncodeTotpSecret(localAccount.SharedTotpSecret));
+            command.Parameters.AddWithNullableValue("@TotpSecretRevealedAt", localAccount.TotpSecretRevealedAt);
             command.Parameters.AddWithNullableValue("@TwoFactorAppNotificationEnabled", localAccount.TwoFactorAppNotificationEnabled);
             command.Parameters.AddWithNullableValue("@TwoFactorEmailEnabled", localAccount.TwoFactorEmailEnabled);
             command.Parameters.AddWithNullableValue("@TwoFactorSmsEnabled", localAccount.TwoFactorSmsEnabled);
@@ -254,7 +311,7 @@ public class LocalAccountStorage : ILocalAccountStorage
         return result;
     }
 
-    private static LocalAccount MapLocalAccountFromReader(SqlDataReader reader)
+    private LocalAccount MapLocalAccountFromReader(SqlDataReader reader)
     {
         return new LocalAccount
         {
@@ -269,7 +326,8 @@ public class LocalAccountStorage : ILocalAccountStorage
             PasswordSalt = (byte[])reader["PasswordSalt"],
             Updated = (DateTimeOffset)reader["Updated"],
             Deleted = reader.GetValueOrDefault<DateTimeOffset?>("Deleted"),
-            SharedTotpSecret = (byte[])reader["SharedTotpSecret"],
+            SharedTotpSecret = DecodeTotpSecret((byte[])reader["SharedTotpSecret"]),
+            TotpSecretRevealedAt = reader.GetValueOrDefault<DateTimeOffset?>("TotpSecretRevealedAt"),
             TwoFactorAppNotificationEnabled = reader.GetValueOrDefault<DateTimeOffset?>("TwoFactorAppNotificationEnabled"),
             TwoFactorEmailEnabled = reader.GetValueOrDefault<DateTimeOffset?>("TwoFactorEmailEnabled"),
             TwoFactorSmsEnabled = reader.GetValueOrDefault<DateTimeOffset?>("TwoFactorSmsEnabled"),
@@ -294,7 +352,8 @@ public class LocalAccountStorage : ILocalAccountStorage
         command.Parameters.AddWithValue("@PasswordHash", localAccount.PasswordHash);
         command.Parameters.AddWithValue("@PasswordSalt", localAccount.PasswordSalt);
         command.Parameters.AddWithValue("@Updated", localAccount.Updated);
-        command.Parameters.AddWithValue("@SharedTotpSecret", localAccount.SharedTotpSecret);
+        command.Parameters.AddWithValue("@SharedTotpSecret", EncodeTotpSecret(localAccount.SharedTotpSecret));
+        command.Parameters.AddWithNullableValue("@TotpSecretRevealedAt", localAccount.TotpSecretRevealedAt);
         command.Parameters.AddWithNullableValue("@TwoFactorAppNotificationEnabled", localAccount.TwoFactorAppNotificationEnabled);
         command.Parameters.AddWithNullableValue("@TwoFactorEmailEnabled", localAccount.TwoFactorEmailEnabled);
         command.Parameters.AddWithNullableValue("@TwoFactorSmsEnabled", localAccount.TwoFactorSmsEnabled);

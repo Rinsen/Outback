@@ -55,6 +55,14 @@ public class UserExceptionFilter : IExceptionFilter
                 context.Result = new BadRequestObjectResult(new { detail = accountExists.Message });
                 context.ExceptionHandled = true;
                 break;
+
+            case TotpSecretAlreadyRevealedException alreadyRevealed:
+                // ADM-024: the TOTP secret was already shown once. 409 signals
+                // the conflict; the detail tells the caller to rotate or
+                // disable + re-enable.
+                context.Result = new ConflictObjectResult(new { detail = alreadyRevealed.Message });
+                context.ExceptionHandled = true;
+                break;
         }
     }
 }
