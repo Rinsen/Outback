@@ -18,7 +18,7 @@ import { Grid } from "../core/grid.js";
 import { ListEditor } from "../core/list-editor.js";
 import { Modal } from "../core/modal.js";
 import { Toolbar } from "../core/toolbar.js";
-import { boolBadge, escapeHtml, toast } from "../core/ui.js";
+import { boolBadge, escapeHtml, setButtonBusy, toast } from "../core/ui.js";
 
 /** Max characters shown in the Description column before truncating. */
 const DESCRIPTION_LIMIT = 80;
@@ -166,14 +166,6 @@ function hideError() {
 errorRetryEl.addEventListener("click", () => loadScopes());
 
 // --- Shared form helpers ----------------------------------------------------
-
-/** Toggles a button's busy state (spinner + disabled). */
-function setButtonBusy(button, busy, idleLabel, busyLabel) {
-  button.disabled = busy;
-  button.innerHTML = busy
-    ? `<span class="spinner-border spinner-border-sm me-2" role="status"></span>${escapeHtml(busyLabel)}`
-    : escapeHtml(idleLabel);
-}
 
 /** Shows an inline error alert, or hides it when message is null/empty. */
 function setFormError(alertEl, message) {

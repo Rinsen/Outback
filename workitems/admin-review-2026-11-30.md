@@ -236,12 +236,12 @@
   ```
 
 ### ADM-010 · [P3] De-duplicate `setButtonBusy` (3 copies)
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Location:** `src/Admin/js/pages/users.js:207`, `src/Admin/js/pages/clients.js:191`, `src/Admin/js/pages/scopes.js:177` — byte-identical
 - **Acceptance criteria:**
-  - [ ] Single `setButtonBusy` exported from `js/core/ui.js`
-  - [ ] All three pages import it; local copies removed
-  - [ ] `node --check` passes on all touched files
+  - [x] Single `setButtonBusy` exported from `js/core/ui.js` — added after `escapeHtml` (which it uses); `grep js/ for "function setButtonBusy"` = 1 match (the export)
+  - [x] All three pages import it; local copies removed — `users.js`, `clients.js`, `scopes.js` now `import { …, setButtonBusy, … } from "../core/ui.js"`; the three local `function setButtonBusy` blocks are gone
+  - [x] `node --check` passes on all touched files — `ui.js`, `users.js`, `scopes.js`, `clients.js` all clean
 - **Fix:**
   ```js
   // ui.js

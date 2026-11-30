@@ -105,3 +105,11 @@ export function escapeHtml(value) {
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#39;");
 }
+
+/** Toggles a button's busy state (spinner + disabled). */
+export function setButtonBusy(button, busy, idleLabel, busyLabel) {
+  button.disabled = busy;
+  button.innerHTML = busy
+    ? `<span class="spinner-border spinner-border-sm me-2" role="status"></span>${escapeHtml(busyLabel)}`
+    : escapeHtml(idleLabel);
+}
