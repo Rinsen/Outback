@@ -418,9 +418,13 @@
   - **Self-protection:** `UserService.cs:118–122` throws `SelfProtectionException` if an admin tries to remove Administrator from their own account; remaining-admin count enforced via `CountAdministratorsAsync` (`IdentityAttributeStorage.cs:49–52,155`).
 
 ### ADM-023 · [P3] MC-6 — Client secret handling
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Check:** Verify no endpoint ever returns a plaintext stored secret, that existing secrets are masked and immutable server-side, and that `GET …/RandomCount` output is genuinely server-random.
-- **Result:** _pending_
+- **Result:** ✅ Verified by code inspection (2026-11-30).
+  - **No plaintext stored secret is ever returned:** `ClientController.GetAll` (line 38) and `GetById` (line 56) mask every secret as `"****"` before responding. `Create` (lines 80–90) returns the new client, but `CreateNewClientAsync` (`Rinsen.IdentityProvider/Outback/ClientService.cs:69–83`) creates the client **without any secrets**, so the 201 body contains none. No other endpoint exposes `Secrets`.
+  - **Storage is one-way:** the only place secrets are written is `UpdateSecrets` (`ClientService.cs:334–375`) — new secrets are stored as `HashHelper.HashClientSecret(...)` (line 347): PBKDF2-HMAC-SHA256, 600,000 iterations, fresh 16-byte CSPRNG salt, 32-byte output (`HashHelper.cs:40–51`). **Existing secrets are immutable:** for a secret already present, only `Description` is updated (lines 360–363) — the stored `Secret` value is never modified.
+  - **Verification is KDF + constant-time:** OAuth client auth verifies via `HashHelper.VerifyClientSecret` (`Rinsen.Outback/Clients/ClientService.cs:45–52` → `HashHelper.cs:58–109`) with `SecretComparer.FixedTimeEquals`; malformed stored values fail closed. Legacy unsalted SHA-256 secrets are verified then transparently re-hashed to the salted KDF on success (SEC-013, `ClientService.cs:54–66`).
+  - **`GET …/Random/{count}` is server-random:** `RandomController.Get` → `Rinsen.IdentityProvider.RandomStringGenerator.GetRandomString` (`RandomStringGenerator.cs:8–16`) draws bytes from `System.Security.Cryptography.RandomNumberGenerator` (CSPRNG) and Base64Url-encodes them. (The `Rinsen.Outback.Helpers` variant is the same.)
 
 ### ADM-024 · [P3] MC-7 — TOTP secret storage
 - **Status:** Open
