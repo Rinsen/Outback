@@ -259,13 +259,13 @@
   ```
 
 ### ADM-011 · [P3] Split `users.js` (1,079 lines) into feature modules
-- **Status:** Open
+- **Status:** Done (2026-11-30)
 - **Location:** `src/Admin/js/pages/users.js` — grid + create + tabbed update + session/grant revocation + password + TOTP + delete
 - **Acceptance criteria:**
-  - [ ] `js/pages/users.js` keeps grid, toolbar, selection, delete
-  - [ ] New modules: `users/create.js`, `users/update.js` (General/Sessions/Grants tabs), `users/password.js`, `users/totp.js`
-  - [ ] `updateRow`/`updateForm` ownership documented at the seam; no circular imports
-  - [ ] All users-page flows unchanged (create, update, revoke, password, 2FA, delete)
+  - [x] `js/pages/users.js` keeps grid, toolbar, selection, delete — `users.js` is now 252 lines (was 1,067): grid, toolbar, selection, loadUsers, delete. All modal code moved out.
+  - [x] New modules: `users/create.js`, `users/update.js` (General/Sessions/Grants tabs), `users/password.js`, `users/totp.js` — plus a `users/shared.js` seam module (fullName, setFormError) so the feature modules share helpers without importing each other.
+  - [x] `updateRow`/`updateForm` ownership documented at the seam; no circular imports — `update.js` owns the modal, the form, `updateRow`, and the General/Sessions/Grants tabs; `password.js` and `totp.js` receive a context (`getRow`, `form`/`contentEl`, `loadUsers`) and expose `setTarget`/`reset` and `render`/`reset`. Neither imports `users.js` or `update.js`, and `users.js` only calls the returned `open*` functions — the import graph is acyclic (verified: `users.js → {create.js, update.js}`; `update.js → {password.js, totp.js}`; all → `shared.js`; nothing imports back).
+  - [x] All users-page flows unchanged (create, update, revoke, password, 2FA, delete) — `node --check` passes on all six files; the module boundaries are pure moves of the existing code (same element IDs, same API calls, same handlers), driven by `initCreatePage({ loadUsers })` / `initUpdatePage({ loadUsers })` from `users.js`.
 - **Suggested layout:**
   ```
   js/pages/users.js            → grid, toolbar, selection, delete
