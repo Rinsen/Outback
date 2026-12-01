@@ -66,6 +66,12 @@ public class ClientAccessor : IClientAccessor, IClientSecretRehasher
             SaveConsent = outbackClient.SaveConsent,
             SavedConsentLifetime = outbackClient.SavedConsentLifetime,
             Scopes = outbackClient.Scopes.Where(m => m.Deleted == null).Select(m => m.Scope.ScopeName).ToList(),
+            ScopeDetails = outbackClient.Scopes.Where(m => m.Deleted == null).Select(m => new ClientScope
+            {
+                Name = m.Scope.ScopeName,
+                DisplayName = m.Scope.DisplayName,
+                Description = m.Scope.Description,
+            }).ToList(),
             Secrets = outbackClient.Secrets.Where(m => m.Deleted == null).Select(m => m.Secret).ToList(),
             SupportedGrantTypes = outbackClient.SupportedGrantTypes.Where(m => m.Deleted == null).Select(m => m.GrantType).ToList()
         };

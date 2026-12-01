@@ -93,7 +93,8 @@ public class OAuthController : Controller
 
                 if (string.IsNullOrEmpty(code))
                 {
-                    return View("Consent");
+                    // No valid consent — present the consent screen for the user to decide.
+                    return View("Consent", BuildConsentModel(client, model));
                 }
             }
             else
@@ -102,26 +103,7 @@ public class OAuthController : Controller
                 code = await authorizationCodeGrantHandler.CreateCodeAndStoreCodeGrantAsync(client, User, model);
             }
 
-            // If no redirect_uri is provided but the client have only one redirect uri we use that uri (2.3.3).
-            if (string.IsNullOrEmpty(model.RedirectUri))
-            {
-                model.RedirectUri = client.LoginRedirectUris.Single();
-            }
-
-            return model.ResponseMode switch
-            {
-                // Return code in a view that is posted to the client application
-                // https://openid.net/specs/oauth-v2-form-post-response-mode-1_0.html
-                "form_post" => View(new AuthorizeResponse
-                {
-                    Code = code,
-                    FormPostUri = model.RedirectUri,
-                    Scope = model.Scope,
-                    SessionState = null,
-                    State = model.State
-                }),
-                _ => Redirect(BuildRedirectUri(model, code)),// Redirect the code response as a 302 Redirect
-            };
+            return BuildCodeResponse(model, client, code);
         }
 
         var errorString = string.Join("; ", ModelState.Values.SelectMany(x => x.Errors).Select(x => x.ErrorMessage));
@@ -129,6 +111,75 @@ public class OAuthController : Controller
         _logger.LogWarning("Model validation failed for {ClientId} with errors {Errors}", model.ClientId, errorString);
 
         return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequest });
+    }
+
+    /// <summary>
+    /// The consent decision. The user has been shown the scopes the client is
+    /// requesting; authorizing records the consent (when the client saves consent)
+    /// and issues the code, denying redirects back to the client with
+    /// <c>error=access_denied</c>.
+    /// </summary>
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    [Route("consent")]
+    public async Task<IActionResult> Consent([FromForm] ConsentModel model)
+    {
+        if (!ModelState.IsValid)
+        {
+            return View("Consent", model);
+        }
+
+        var authorizeModel = model.ToAuthorizeModel();
+
+        Client client;
+        try
+        {
+            client = await _clientService.GetClient(authorizeModel.ClientId);
+        }
+        catch (Exception)
+        {
+            _logger.LogError("Client {clientId} is not found for consent", authorizeModel.ClientId);
+
+            return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidClient });
+        }
+
+        var grantTypeHandler = _grantTypeHandlers.SingleOrDefault(h => h.GrantType == "authorization_code");
+
+        if (grantTypeHandler is not AuthorizationCodeGrantTypeHandler authorizationCodeGrantHandler)
+        {
+            _logger.LogWarning("Grant type authorization_code is not active for client {ClientId}", client.ClientId);
+
+            return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequest });
+        }
+
+        // Re-validate the redirect URI and scope now that we are about to act on the
+        // user's decision, so a tampered consent form cannot open a redirect or grant a
+        // scope the client is not allowed to request.
+        if (!ClientValidator.IsRedirectUriValid(client, authorizeModel.RedirectUri))
+        {
+            _logger.LogWarning("Redirect uri {RedirectUri} is not valid for consent of {ClientId}", authorizeModel.RedirectUri, client.ClientId);
+
+            return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequest });
+        }
+
+        if (!ClientValidator.IsScopeValid(client, authorizeModel.Scope))
+        {
+            _logger.LogWarning("Client scopes {Scope} is not valid for consent of client {ClientId}", authorizeModel.Scope, client.ClientId);
+
+            return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidScope });
+        }
+
+        if (model.Authorize)
+        {
+            await authorizationCodeGrantHandler.SaveConsentAsync(client, User, authorizeModel);
+
+            var code = await authorizationCodeGrantHandler.CreateCodeAndStoreCodeGrantAsync(client, User, authorizeModel);
+
+            return BuildCodeResponse(authorizeModel, client, code);
+        }
+
+        // The user denied the request — redirect back to the client with access_denied.
+        return Redirect(BuildErrorRedirectUri(authorizeModel, ErrorResponses.AccessDenied));
     }
 
     private static string BuildRedirectUri(AuthorizeModel model, string code)
@@ -148,6 +199,76 @@ public class OAuthController : Controller
         }
 
         return uri;
+    }
+
+    private static string BuildErrorRedirectUri(AuthorizeModel model, string error)
+    {
+        var uri = QueryHelpers.AddQueryString(model.RedirectUri, "error", error);
+
+        if (!string.IsNullOrEmpty(model.State))
+        {
+            uri = QueryHelpers.AddQueryString(uri, "state", model.State);
+        }
+
+        return uri;
+    }
+
+    private static ConsentModel BuildConsentModel(Client client, AuthorizeModel model)
+    {
+        // Present only the scopes the client actually requested (consent must be
+        // specific, RFC 6749 §3.3), with the friendly names when the client accessor
+        // provides them.
+        var requested = model.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
+
+        var scopes = client.ScopeDetails.Where(s => requested.Contains(s.Name)).ToList();
+
+        if (scopes.Count == 0)
+        {
+            scopes = requested.Select(name => new ClientScope { Name = name }).ToList();
+        }
+
+        return new ConsentModel
+        {
+            ClientId = client.ClientId,
+            RedirectUri = model.RedirectUri,
+            Scope = model.Scope,
+            State = model.State,
+            CodeChallenge = model.CodeChallenge,
+            CodeChallengeMethod = model.CodeChallengeMethod,
+            ResponseType = model.ResponseType,
+            ResponseMode = model.ResponseMode,
+            Nonce = model.Nonce,
+            Scopes = scopes,
+        };
+    }
+
+    /// <summary>
+    /// Builds the authorization response for a freshly issued code, honoring the
+    /// requested response mode (a 302 redirect by default, or the form_post response
+    /// mode when requested).
+    /// </summary>
+    private IActionResult BuildCodeResponse(AuthorizeModel model, Client client, string code)
+    {
+        // If no redirect_uri is provided but the client have only one redirect uri we use that uri (2.3.3).
+        if (string.IsNullOrEmpty(model.RedirectUri))
+        {
+            model.RedirectUri = client.LoginRedirectUris.Single();
+        }
+
+        return model.ResponseMode switch
+        {
+            // Return code in a view that is posted to the client application
+            // https://openid.net/specs/oauth-v2-form-post-response-mode-1_0.html
+            "form_post" => View(new AuthorizeResponse
+            {
+                Code = code,
+                FormPostUri = model.RedirectUri,
+                Scope = model.Scope,
+                SessionState = null,
+                State = model.State
+            }),
+            _ => Redirect(BuildRedirectUri(model, code)),// Redirect the code response as a 302 Redirect
+        };
     }
 
     [HttpPost]

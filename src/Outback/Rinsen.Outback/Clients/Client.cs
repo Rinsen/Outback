@@ -74,6 +74,13 @@ public class Client
 
     public List<string> Scopes { get; set; } = new List<string>();
 
+    /// <summary>
+    /// The scopes the client is allowed to request, with their display name and
+    /// description. Populated by the client accessor so consent screens can show
+    /// human-readable scope information.
+    /// </summary>
+    public List<ClientScope> ScopeDetails { get; set; } = new List<ClientScope>();
+
     public List<string> SupportedGrantTypes { get; set; } = new List<string>();
 
     public List<string> LoginRedirectUris { get; set; } = new List<string>();
@@ -94,4 +101,20 @@ public enum ClientType : byte
     /// Clients without credentials are called "public clients"
     /// </summary>
     Public
+}
+
+/// <summary>
+/// A scope the client is allowed to request, with the display information a consent
+/// screen needs to present it to the end user.
+/// </summary>
+public class ClientScope
+{
+    /// <summary>The scope name (e.g. <c>openid</c>, <c>profile</c>).</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>The human-readable name shown on the consent screen.</summary>
+    public string DisplayName { get; set; } = string.Empty;
+
+    /// <summary>An optional description of what access the scope grants.</summary>
+    public string Description { get; set; } = string.Empty;
 }

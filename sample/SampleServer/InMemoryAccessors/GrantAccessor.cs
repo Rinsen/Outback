@@ -33,7 +33,7 @@ namespace SampleServer.InMemoryAccessors
             return Task.FromResult(deviceGrant);
         }
 
-        public Task<PersistedGrant> GetPersistedGrantAsync(string clientId, string subjectId)
+        public Task<PersistedGrant?> GetConsentAsync(string clientId, string subjectId, string scope)
         {
             throw new NotImplementedException();
         }
@@ -57,7 +57,7 @@ namespace SampleServer.InMemoryAccessors
             return Task.CompletedTask;
         }
 
-        public Task SavePersistedGrantAsync(PersistedGrant persistedGrant)
+        public Task SaveConsentAsync(PersistedGrant consent)
         {
             throw new NotImplementedException();
         }

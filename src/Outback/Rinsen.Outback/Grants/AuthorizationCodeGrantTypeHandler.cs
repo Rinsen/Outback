@@ -129,9 +129,67 @@ namespace Rinsen.Outback.Grants
             return codeGrant;
         }
 
-        public Task<string> GetCodeForExistingConsentAsync(Client client, ClaimsPrincipal user, AuthorizeModel model)
+        /// <summary>
+        /// Returns an authorization code when the user has already given a valid (unexpired)
+        /// consent for the requested scope, creating the code grant in the process. Returns an
+        /// empty string when there is no valid consent, so the caller can present the consent
+        /// screen.
+        /// </summary>
+        public async Task<string> GetCodeForExistingConsentAsync(Client client, ClaimsPrincipal user, AuthorizeModel model)
         {
-            throw new NotImplementedException();
+            var subjectId = GetSubjectId(user);
+
+            var consent = await _codeGrantAccessor.GetConsentAsync(client.ClientId, subjectId, model.Scope);
+
+            if (consent is null || consent.Expires < DateTimeOffset.UtcNow)
+            {
+                // No (valid) consent — the caller must present the consent screen.
+                return string.Empty;
+            }
+
+            // A valid consent exists — issue the code without prompting again.
+            return await CreateCodeAndStoreCodeGrantAsync(client, user, model);
+        }
+
+        /// <summary>
+        /// Records the user's consent for the requested scope, honoring the client's
+        /// <see cref="Client.SaveConsent"/> and <see cref="Client.SavedConsentLifetime"/>
+        /// settings. Clients that do not save consent are a no-op (they always prompt).
+        /// </summary>
+        public async Task SaveConsentAsync(Client client, ClaimsPrincipal user, AuthorizeModel model)
+        {
+            if (!client.SaveConsent)
+            {
+                return;
+            }
+
+            var subjectId = GetSubjectId(user);
+
+            await _codeGrantAccessor.SaveConsentAsync(new PersistedGrant
+            {
+                ClientId = client.ClientId,
+                SubjectId = subjectId,
+                Scope = model.Scope,
+                Created = DateTimeOffset.UtcNow,
+                Expires = DateTimeOffset.UtcNow.AddMinutes(client.SavedConsentLifetime),
+            });
+        }
+
+        private static string GetSubjectId(ClaimsPrincipal user)
+        {
+            if (!user.Claims.Any(m => m.Type == "sub"))
+            {
+                throw new SecurityException("sub claim not found");
+            }
+
+            var subjectId = user.FindFirstValue("sub");
+
+            if (string.IsNullOrEmpty(subjectId))
+            {
+                throw new SecurityException("sub claim empty is not supported");
+            }
+
+            return subjectId;
         }
 
         public async Task<string> CreateCodeAndStoreCodeGrantAsync(Client client, ClaimsPrincipal user, AuthorizeModel model)
@@ -166,19 +224,7 @@ namespace Rinsen.Outback.Grants
 
         private static void SetSubjectId(ClaimsPrincipal user, AuthorizationCodeGrant grant)
         {
-            if (!user.Claims.Any(m => m.Type == "sub"))
-            {
-                throw new SecurityException("sub claim not found");
-            }
-
-            var subjectId = user.FindFirstValue("sub");
-
-            if (string.IsNullOrEmpty(subjectId))
-            {
-                throw new SecurityException("sub claim empty is not supported");
-            }
-
-            grant.SubjectId = subjectId;
+            grant.SubjectId = GetSubjectId(user);
         }
     }
 }
