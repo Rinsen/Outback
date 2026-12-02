@@ -6,6 +6,13 @@ namespace SampleServer.InMemoryAccessors
 {
     public class ClientAccessor : IClientAccessor
     {
+        private static readonly string[] KnownClientIds =
+        {
+            "MachineToMachineClientId",
+            "PKCEWebClientId",
+            "DeviceAuthorizationClientId"
+        };
+
         public Task<Client> GetClient(string clientId)
         {
             switch (clientId)
@@ -44,6 +51,7 @@ namespace SampleServer.InMemoryAccessors
                         IssueIdentityToken = true,
                         IssueRefreshToken = false,
                         LoginRedirectUris = new List<string> { "https://my.domain/signin-oidc" },
+                        PostLogoutRedirectUris = new List<string> { "https://my.domain/signout" },
                         Secrets = new List<string>
                         {
                             HashHelper.HashClientSecret("pwd")
@@ -85,6 +93,21 @@ namespace SampleServer.InMemoryAccessors
                 default:
                     throw new Exception($"No client for client id '{clientId}' found");
             }
+        }
+
+        public Task<Client?> FindClientByPostLogoutRedirectUriAsync(string postLogoutRedirectUri)
+        {
+            foreach (var clientId in KnownClientIds)
+            {
+                var client = GetClient(clientId).Result;
+
+                if (client.PostLogoutRedirectUris.Any(uri => string.Equals(uri, postLogoutRedirectUri)))
+                {
+                    return Task.FromResult<Client?>(client);
+                }
+            }
+
+            return Task.FromResult<Client?>(null);
         }
     }
 }

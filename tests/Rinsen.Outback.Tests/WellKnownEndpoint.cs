@@ -70,6 +70,17 @@ namespace Rinsen.Outback.Tests
         }
 
         [Fact]
+        public async Task EndSessionEndpoint_IsAdvertised()
+        {
+            var client = await CreateClientAsync();
+
+            var openIdConfigurationModel = await client.GetOpenIdConfiguration();
+
+            Assert.Equal("http://localhost/oauth/logout", openIdConfigurationModel.EndSessionEndpoint);
+            Assert.True(openIdConfigurationModel.FrontchannelLogoutSupported);
+        }
+
+        [Fact]
         public async Task ResponseTypesSupported_ContainsCode()
         {
             var client = await CreateClientAsync();

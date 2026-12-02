@@ -1,4 +1,6 @@
-﻿using Microsoft.AspNetCore.Authorization;
+﻿using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
@@ -180,6 +182,82 @@ public class OAuthController : Controller
 
         // The user denied the request — redirect back to the client with access_denied.
         return Redirect(BuildErrorRedirectUri(authorizeModel, ErrorResponses.AccessDenied));
+    }
+
+    /// <summary>
+    /// OIDC-002: RP-initiated logout (the <c>end_session_endpoint</c>). Ends the
+    /// end-user session — the authentication cookie is removed and, when a session
+    /// store is configured (SqlTicketStore), the server-side ticket is deleted —
+    /// and, when a <c>post_logout_redirect_uri</c> is supplied and registered for a
+    /// client, redirects the user there with the <c>state</c> echoed back.
+    /// </summary>
+    /// <remarks>
+    /// A <c>post_logout_redirect_uri</c> that is not registered for any client is
+    /// never honored: the session is still ended, but the user is not redirected,
+    /// so the endpoint can never be abused as an open redirect.
+    /// </remarks>
+    [HttpGet]
+    [HttpPost]
+    [Route("logout")]
+    public async Task<IActionResult> Logout([FromQuery] LogoutModel model)
+    {
+        // For POST the parameters may arrive in the form body instead of the query
+        // string, so pick them up from the form when present.
+        if (Request.HasFormContentType)
+        {
+            if (Request.Form.TryGetValue("post_logout_redirect_uri", out var formRedirectUri) && !StringValues.IsNullOrEmpty(formRedirectUri))
+            {
+                model.PostLogoutRedirectUri = formRedirectUri.ToString();
+            }
+
+            if (Request.Form.TryGetValue("state", out var formState) && !StringValues.IsNullOrEmpty(formState))
+            {
+                model.State = formState.ToString();
+            }
+        }
+
+        string? redirectUri = null;
+
+        if (!string.IsNullOrEmpty(model.PostLogoutRedirectUri))
+        {
+            var client = await _clientService.FindClientByPostLogoutRedirectUriAsync(model.PostLogoutRedirectUri);
+
+            if (client is not null && IsSafePostLogoutRedirectUri(model.PostLogoutRedirectUri))
+            {
+                redirectUri = model.PostLogoutRedirectUri;
+            }
+            else
+            {
+                _logger.LogWarning("post_logout_redirect_uri {PostLogoutRedirectUri} is not registered for any client, refusing to redirect", model.PostLogoutRedirectUri);
+            }
+        }
+
+        // End the session: removes the authentication cookie and, when a session
+        // store is configured (SqlTicketStore), the server-side ticket.
+        await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+
+        if (redirectUri is not null)
+        {
+            var uri = redirectUri;
+
+            if (!string.IsNullOrEmpty(model.State))
+            {
+                uri = QueryHelpers.AddQueryString(uri, "state", model.State);
+            }
+
+            return Redirect(uri);
+        }
+
+        return Content("You have been signed out.", "text/plain");
+    }
+
+    /// <summary>
+    /// Only absolute http(s) URIs are acceptable post-logout redirect targets.
+    /// </summary>
+    private static bool IsSafePostLogoutRedirectUri(string uri)
+    {
+        return Uri.TryCreate(uri, UriKind.Absolute, out var absolute)
+            && (absolute.Scheme == Uri.UriSchemeHttp || absolute.Scheme == Uri.UriSchemeHttps);
     }
 
     private static string BuildRedirectUri(AuthorizeModel model, string code)

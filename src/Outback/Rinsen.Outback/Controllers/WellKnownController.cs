@@ -51,6 +51,8 @@ public class WellKnownController : ControllerBase
             AuthorizationEndpoint = $"{baseUrl}/oauth/authorize",
             TokenEndpoint = $"{baseUrl}/oauth/token",
             UserInfoEndpoint = $"{baseUrl}/oauth/userinfo",
+            EndSessionEndpoint = $"{baseUrl}/oauth/logout",
+            FrontchannelLogoutSupported = true,
             CodeChallengeMethodsSupported = ["S256"],
             ResponseTypesSupported = ["code"],
             IdTokenSigningAlgValuesSupported = ["ES256"],

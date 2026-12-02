@@ -108,6 +108,11 @@ namespace Rinsen.Outback.Tests
                 return Task.FromResult(_client);
             }
 
+            public Task<Client?> FindClientByPostLogoutRedirectUriAsync(string postLogoutRedirectUri)
+            {
+                return Task.FromResult<Client?>(null);
+            }
+
             public Task RehashClientSecretAsync(string clientId, string oldStored, string newStored)
             {
                 if (_rehasher == null)

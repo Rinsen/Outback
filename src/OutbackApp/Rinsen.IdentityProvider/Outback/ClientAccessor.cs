@@ -47,6 +47,32 @@ public class ClientAccessor : IClientAccessor, IClientSecretRehasher
             throw new Exception($"Client {clientId} not found");
         }
 
+        return MapClient(outbackClient);
+    }
+
+    public async Task<Client?> FindClientByPostLogoutRedirectUriAsync(string postLogoutRedirectUri)
+    {
+        var outbackClient = await _outbackDbContext.Clients
+            .Include(m => m.AllowedCorsOrigins)
+            .Include(m => m.ClientClaims)
+            .Include(m => m.LoginRedirectUris)
+            .Include(m => m.PostLogoutRedirectUris)
+            .Include(m => m.Secrets)
+            .Include(m => m.SupportedGrantTypes)
+            .Include(m => m.Scopes).ThenInclude(m => m.Scope)
+            .SingleOrDefaultAsync(x => x.Active == true
+                && x.PostLogoutRedirectUris.Any(m => m.Deleted == null && m.PostLogoutRedirectUri == postLogoutRedirectUri));
+
+        if (outbackClient == default)
+        {
+            return null;
+        }
+
+        return MapClient(outbackClient);
+    }
+
+    private static Client MapClient(OutbackClient outbackClient)
+    {
         var client = new Client
         {
             AccessTokenLifetime = outbackClient.AccessTokenLifetime,

@@ -27,6 +27,16 @@ internal class ClientService : IClientService
         return client;
     }
 
+    public async Task<Client?> FindClientByPostLogoutRedirectUriAsync(string postLogoutRedirectUri)
+    {
+        if (string.IsNullOrEmpty(postLogoutRedirectUri))
+        {
+            return null;
+        }
+
+        return await _clientAccessor.FindClientByPostLogoutRedirectUriAsync(postLogoutRedirectUri);
+    }
+
     public async Task<Client> GetClient(ClientIdentity clientIdentity)
     {
         // Validate client secret if needed

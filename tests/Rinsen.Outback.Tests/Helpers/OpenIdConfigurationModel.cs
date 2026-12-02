@@ -27,6 +27,9 @@ namespace Rinsen.Outback.Tests.Helpers
         [JsonPropertyName("device_authorization_endpoint")]
         public string DeviceAuthorizationEndpoint { get; set; } = string.Empty;
 
+        [JsonPropertyName("end_session_endpoint")]
+        public string EndSessionEndpoint { get; set; } = string.Empty;
+
         [JsonPropertyName("frontchannel_logout_supported")]
         public bool FrontchannelLogoutSupported { get; set; }
 
