@@ -212,7 +212,8 @@ namespace Rinsen.Outback.Grants
                 State = model.State,
                 FamilyId = Guid.NewGuid(),
                 Expires = DateTimeOffset.UtcNow.AddSeconds(client.AuthorityCodeLifetime),
-                Created = DateTimeOffset.UtcNow
+                Created = DateTimeOffset.UtcNow,
+                AuthTime = GetAuthTime(user)
             };
 
             SetSubjectId(user, grant);
@@ -225,6 +226,19 @@ namespace Rinsen.Outback.Grants
         private static void SetSubjectId(ClaimsPrincipal user, AuthorizationCodeGrant grant)
         {
             grant.SubjectId = GetSubjectId(user);
+        }
+
+        /// <summary>
+        /// OIDC-004: reads the <c>auth_time</c> claim (the time of the last
+        /// end-user authentication, captured at login) from the user principal.
+        /// The claim is stored as Unix seconds; returns null when the claim is
+        /// missing or unparseable, in which case the ID token omits <c>auth_time</c>.
+        /// </summary>
+        private static DateTimeOffset? GetAuthTime(ClaimsPrincipal user)
+        {
+            var authTime = user.FindFirstValue("auth_time");
+
+            return long.TryParse(authTime, out var value) ? DateTimeOffset.FromUnixTimeSeconds(value) : null;
         }
     }
 }

@@ -260,7 +260,11 @@ public class LoginService : ILoginService
             new Claim(StandardClaims.Issuer, host, ClaimValueTypes.String,  RinsenIdentityConstants.RinsenIdentityProvider),
             new Claim(StandardClaims.Subject, identity.IdentityId.ToString(), ClaimValueTypes.String, RinsenIdentityConstants.RinsenIdentityProvider),
             new Claim(StandardClaims.SessionId, sessionId, ClaimValueTypes.String, RinsenIdentityConstants.RinsenIdentityProvider),
-            new Claim(StandardClaims.Expiration, expiration.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64)
+            new Claim(StandardClaims.Expiration, expiration.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64),
+            // OIDC-004: the time of this end-user authentication (Unix seconds).
+            // Carried on the session so the authorize endpoint can enforce
+            // max_age and the ID token can carry auth_time.
+            new Claim(StandardClaims.AuthenticationTime, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64)
         };
 
         var identityAttributes = await _identityAttributeStorage.GetIdentityAttributesAsync(identity.IdentityId);

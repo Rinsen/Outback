@@ -32,5 +32,9 @@ public class OutbackCodeGrant : ICreatedTimestamp
 
     public DateTimeOffset Expires { get; set; }
 
+    // OIDC-004: time of the last end-user authentication, captured at login.
+    // Nullable: pre-existing rows have no value.
+    public DateTimeOffset? AuthTime { get; set; }
+
     public virtual OutbackClient? Client { get; set; }
 }

@@ -9,11 +9,13 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Primitives;
 using Rinsen.Outback.Accessors;
 using Rinsen.Outback.Clients;
+using Rinsen.Outback.Claims;
 using Rinsen.Outback.Grants;
 using Rinsen.Outback.Models;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Claims;
 using System.Threading.Tasks;
 
 namespace Rinsen.Outback.Controllers;
@@ -118,6 +120,15 @@ public class OAuthController : Controller
                 }
             }
 
+            // OIDC-004: validate max_age (OIDC Core §3.1.3.4) — it is a number of
+            // seconds, so a negative value is an invalid request.
+            if (model.MaxAge is not null && model.MaxAge < 0)
+            {
+                _logger.LogWarning("Negative max_age {MaxAge} for client {ClientId}", model.MaxAge, client.ClientId);
+
+                return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequest });
+            }
+
             var none = prompts.Contains("none");
             var user = User;
 
@@ -129,14 +140,8 @@ public class OAuthController : Controller
                 if (none)
                 {
                     // prompt=none MUST NOT display any user-interface page, so the
-                    // request cannot be completed silently. Per OIDC Core §3.1.2.1
-                    // the error is login_required, or interaction_required when
-                    // the openid scope is not requested.
-                    var error = model.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains("openid")
-                        ? ErrorResponses.LoginRequired
-                        : ErrorResponses.InteractionRequired;
-
-                    return Redirect(BuildErrorRedirectUri(model, error));
+                    // request cannot be completed silently.
+                    return Redirect(BuildErrorRedirectUri(model, PromptNoneError(model)));
                 }
 
                 // No session: send the End-User to the login screen and back here.
@@ -144,6 +149,26 @@ public class OAuthController : Controller
             }
 
             // The End-User is authenticated, so `user` is non-null from here on.
+
+            // OIDC-004: max_age (OIDC Core §3.1.3.4) — the last end-user
+            // authentication is older than max_age, so the session is stale and
+            // the End-User MUST reauthenticate.
+            if (model.MaxAge is not null && IsSessionStale(user, model.MaxAge.Value))
+            {
+                if (none)
+                {
+                    // prompt=none MUST NOT display any user-interface page, so a
+                    // stale session cannot be reauthenticated silently.
+                    return Redirect(BuildErrorRedirectUri(model, PromptNoneError(model)));
+                }
+
+                // Stale session: end it and send the End-User to the login
+                // screen (the prompt=login path).
+                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+
+                return await RedirectToLoginAsync(model);
+            }
+
             if (none)
             {
                 // prompt=none MUST NOT display any user-interface page, so the
@@ -356,6 +381,37 @@ public class OAuthController : Controller
     {
         return Uri.TryCreate(uri, UriKind.Absolute, out var absolute)
             && (absolute.Scheme == Uri.UriSchemeHttp || absolute.Scheme == Uri.UriSchemeHttps);
+    }
+
+    /// <summary>
+    /// OIDC Core §3.1.2.1: the error to return when <c>prompt=none</c> cannot
+    /// be completed without a user interface — <c>login_required</c> when the
+    /// <c>openid</c> scope is requested, <c>interaction_required</c> otherwise.
+    /// </summary>
+    private static string PromptNoneError(AuthorizeModel model)
+    {
+        return model.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains("openid")
+            ? ErrorResponses.LoginRequired
+            : ErrorResponses.InteractionRequired;
+    }
+
+    /// <summary>
+    /// OIDC-004: determines whether the session's last end-user authentication
+    /// (the <c>auth_time</c> claim captured at login) is older than
+    /// <paramref name="maxAge"/> seconds. A session without a parseable
+    /// <c>auth_time</c> claim is treated as stale (safe default: force
+    /// reauthentication when <c>max_age</c> is requested).
+    /// </summary>
+    private static bool IsSessionStale(ClaimsPrincipal user, int maxAge)
+    {
+        var authTimeClaim = user.FindFirst(StandardClaims.AuthenticationTime);
+
+        if (authTimeClaim is null || !long.TryParse(authTimeClaim.Value, out var authTime))
+        {
+            return true;
+        }
+
+        return DateTimeOffset.UtcNow.ToUnixTimeSeconds() - authTime > maxAge;
     }
 
     /// <summary>

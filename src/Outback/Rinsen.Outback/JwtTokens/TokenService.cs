@@ -42,7 +42,7 @@ internal class TokenService : ITokenService
 
         if (client.IssueRefreshToken && client.IssueIdentityToken)
         {
-            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, issuer, tokenHandler, key);
+            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, issuer, tokenHandler, key);
 
             if (string.IsNullOrEmpty(refreshToken))
             {
@@ -60,7 +60,7 @@ internal class TokenService : ITokenService
         }
         else if (client.IssueIdentityToken)
         {
-            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, issuer, tokenHandler, key);
+            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, issuer, tokenHandler, key);
 
             return new AccessTokenResponse
             {
@@ -133,7 +133,7 @@ internal class TokenService : ITokenService
         return tokenHandler.CreateToken(accessTokenDescriptor);
     }
 
-    private async Task<string> CreateIdentityToken(Client client, string subjectId, string? nonce, string scope, string issuer, JsonWebTokenHandler tokenHandler, SecurityKeyWithAlgorithm key)
+    private async Task<string> CreateIdentityToken(Client client, string subjectId, string? nonce, string scope, DateTimeOffset? authTime, string issuer, JsonWebTokenHandler tokenHandler, SecurityKeyWithAlgorithm key)
     {
         var identityTokenDescriptor = new SecurityTokenDescriptor
         {
@@ -154,6 +154,14 @@ internal class TokenService : ITokenService
         if (!string.IsNullOrEmpty(nonce))
         {
             identityTokenDescriptor.Claims.Add(StandardClaims.Nonce, nonce);
+        }
+
+        // OIDC-004: auth_time (OIDC Core §2.5/§3.1.3.4) — the time of the last
+        // end-user authentication (Unix seconds), captured at login. Omitted
+        // when the session did not record one.
+        if (authTime is not null)
+        {
+            identityTokenDescriptor.Claims.Add(StandardClaims.AuthenticationTime, authTime.Value.ToUnixTimeSeconds());
         }
 
         if (client.AddUserInfoClaimsInIdentityToken)
@@ -281,7 +289,9 @@ internal class TokenService : ITokenService
 
         if (client.IssueIdentityToken)
         {
-            var identityTokenString = await CreateIdentityToken(client, refreshTokenGrant.SubjectId, null, refreshTokenGrant.Scope, issuer, tokenHandler, key);
+            // OIDC-004: the refresh-token flow has no recorded authentication
+            // time, so the ID token omits auth_time.
+            var identityTokenString = await CreateIdentityToken(client, refreshTokenGrant.SubjectId, null, refreshTokenGrant.Scope, null, issuer, tokenHandler, key);
 
             return new AccessTokenResponse
             {

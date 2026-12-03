@@ -79,4 +79,15 @@ public class AuthorizeModel
     /// </remarks>
     [FromQuery(Name = "prompt")]
     public string Prompt { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the maximum authentication age in seconds (OIDC Core §3.1.3.4).
+    /// </summary>
+    /// <remarks>
+    /// When supplied, the Authorization Server MUST force reauthentication if the
+    /// last end-user authentication is older than this many seconds; otherwise the
+    /// existing session is reused.
+    /// </remarks>
+    [FromQuery(Name = "max_age")]
+    public int? MaxAge { get; set; }
 }
