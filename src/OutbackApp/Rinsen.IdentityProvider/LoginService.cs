@@ -138,7 +138,8 @@ public class LoginService : ILoginService
             return LoginResult.Failure();
         }
 
-        return await PrivateLogin(host, rememberMe, localAccount);
+        // OIDC-005: a password-only login used the "pwd" authentication method.
+        return await PrivateLogin(host, rememberMe, localAccount, new[] { "pwd" });
     }
 
     public async Task StartTotpFlow(string authSessionId)
@@ -198,7 +199,8 @@ public class LoginService : ILoginService
         {
             await _usedTotpLogStorage.CreateLog(new UsedTotpLog { IdentityId = localAccount.IdentityId, Code = keyCode, UsedTime = DateTimeOffset.Now });
             
-            var loginResult = await PrivateLogin(host, rememberMe, localAccount);
+            // OIDC-005: a TOTP login used both "pwd" (password) and "otp" (TOTP).
+            var loginResult = await PrivateLogin(host, rememberMe, localAccount, new[] { "pwd", "otp" });
 
             return loginResult;
         }
@@ -206,7 +208,7 @@ public class LoginService : ILoginService
         throw new TotpKeyNotValidException("Totp key not valid");
     }
 
-    private async Task<LoginResult> PrivateLogin(string host, bool rememberMe, LocalAccount localAccount)
+    private async Task<LoginResult> PrivateLogin(string host, bool rememberMe, LocalAccount localAccount, IReadOnlyList<string> authenticationMethods)
     {
         var identity = await _identityService.GetIdentityAsync(localAccount.IdentityId);
 
@@ -224,7 +226,7 @@ public class LoginService : ILoginService
             expiration = DateTimeOffset.UtcNow.AddMonths(1);
         }
 
-        var claims = await GetClaimsForIdentityAsync(identity, host, rememberMe, expiration);
+        var claims = await GetClaimsForIdentityAsync(identity, host, rememberMe, expiration, authenticationMethods);
 
         var authenticationProperties = new AuthenticationProperties()
         {
@@ -246,7 +248,7 @@ public class LoginService : ILoginService
         return LoginResult.Success(principal, localAccount.LoginId);
     }
 
-    private async Task<List<Claim>> GetClaimsForIdentityAsync(Identity identity, string host, bool rememberMe, DateTimeOffset expiration)
+    private async Task<List<Claim>> GetClaimsForIdentityAsync(Identity identity, string host, bool rememberMe, DateTimeOffset expiration, IReadOnlyList<string> authenticationMethods)
     {
         var sessionId = _randomStringGenerator.GetRandomString(32);
 
@@ -266,6 +268,15 @@ public class LoginService : ILoginService
             // max_age and the ID token can carry auth_time.
             new Claim(StandardClaims.AuthenticationTime, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64)
         };
+
+        // OIDC-005: the authentication methods used in this end-user
+        // authentication (e.g. "pwd", "otp"), one claim per method. Carried on
+        // the session so the ID token can carry amr (OIDC Core §2.5, IANA
+        // OAuth Authentication Method References).
+        foreach (var method in authenticationMethods)
+        {
+            claims.Add(new Claim(StandardClaims.AuthenticationMethodsReferences, method, ClaimValueTypes.String, RinsenIdentityConstants.RinsenIdentityProvider));
+        }
 
         var identityAttributes = await _identityAttributeStorage.GetIdentityAttributesAsync(identity.IdentityId);
 

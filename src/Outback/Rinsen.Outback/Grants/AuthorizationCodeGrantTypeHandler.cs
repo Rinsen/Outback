@@ -213,7 +213,8 @@ namespace Rinsen.Outback.Grants
                 FamilyId = Guid.NewGuid(),
                 Expires = DateTimeOffset.UtcNow.AddSeconds(client.AuthorityCodeLifetime),
                 Created = DateTimeOffset.UtcNow,
-                AuthTime = GetAuthTime(user)
+                AuthTime = GetAuthTime(user),
+                Amr = GetAmr(user)
             };
 
             SetSubjectId(user, grant);
@@ -239,6 +240,18 @@ namespace Rinsen.Outback.Grants
             var authTime = user.FindFirstValue("auth_time");
 
             return long.TryParse(authTime, out var value) ? DateTimeOffset.FromUnixTimeSeconds(value) : null;
+        }
+
+        /// <summary>
+        /// OIDC-005: reads the <c>amr</c> claims (the authentication methods
+        /// used in the last end-user authentication, e.g. "pwd", "otp") from
+        /// the user principal. Returns them space-separated (same convention
+        /// as <c>Scope</c>); empty when no method was recorded, in which case
+        /// the ID token omits <c>amr</c>.
+        /// </summary>
+        private static string GetAmr(ClaimsPrincipal user)
+        {
+            return string.Join(' ', user.FindAll("amr").Select(m => m.Value).Where(m => !string.IsNullOrEmpty(m)));
         }
     }
 }

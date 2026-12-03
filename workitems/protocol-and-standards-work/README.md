@@ -16,11 +16,11 @@ provider + app), `src/Admin` (admin UI).
 
 | Area | P1 | P2 | P3 | Total |
 |---|---|---|---|---|
-| 1 · OIDC Core protocol compliance | 6 | 4 | 1 | 11 |
+| 1 · OIDC Core protocol compliance | 7 | 4 | 1 | 12 |
 | 2 · Modern standards | 0 | 2 | 5 | 7 |
 | 3 · Security hardening | 0 | 5 | 4 | 9 |
 | 4 · Defects | 1 | 0 | 0 | 1 |
-| **Total** | **7** | **11** | **10** | **28** |
+| **Total** | **8** | **11** | **10** | **29** |
 
 ## Items
 
@@ -32,7 +32,7 @@ provider + app), `src/Admin` (admin UI).
 | [OIDC-002](OIDC-002-rp-initiated-logout.md) | [P1] Implement RP-initiated logout (`end_session_endpoint`) | Done |
 | [OIDC-003](OIDC-003-prompt-parameter.md) | [P1] Support the `prompt` parameter | Done |
 | [OIDC-004](OIDC-004-max-age-and-auth-time.md) | [P1] Support `max_age` and issue `auth_time` | Done |
-| [OIDC-005](OIDC-005-amr-claim.md) | [P1] Issue the `amr` claim (authentication methods) | Open |
+| [OIDC-005](OIDC-005-amr-claim.md) | [P1] Issue the `amr` claim (authentication methods) | Done |
 | [OIDC-006](OIDC-006-at-hash-claim.md) | [P1] Issue the `at_hash` claim | Open |
 | [OIDC-007](OIDC-007-sid-claim.md) | [P1] Issue the `sid` claim | Open |
 | [OIDC-008](OIDC-008-acr-values.md) | [P2] Support `acr_values` | Open |

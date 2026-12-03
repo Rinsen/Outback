@@ -135,6 +135,7 @@ public class OutbackTableInstallation : DatabaseVersion
         outbackCodeGrantsTable.AddColumn(m => m.CodeChallenge, 1000);
         outbackCodeGrantsTable.AddColumn(m => m.CodeChallengeMethod, 200);
         outbackCodeGrantsTable.AddColumn(m => m.AuthTime);
+        outbackCodeGrantsTable.AddColumn(m => m.Amr, 200).Null();
         outbackCodeGrantsTable.AddColumn(m => m.Expires);
         outbackCodeGrantsTable.AddColumn(m => m.FamilyId);
         outbackCodeGrantsTable.AddColumn(m => m.Nonce, 1000).Null();

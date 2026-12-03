@@ -50,6 +50,7 @@ public class GrantAccessor : ICodeGrantAccessor, IRefreshTokenGrantAccessor, IDe
             FamilyId = outbackCodeGrant.FamilyId,
             SubjectId = outbackCodeGrant.SubjectId.ToString(),
             AuthTime = outbackCodeGrant.AuthTime,
+            Amr = outbackCodeGrant.Amr ?? string.Empty,
         };
     }
 
@@ -178,6 +179,7 @@ public class GrantAccessor : ICodeGrantAccessor, IRefreshTokenGrantAccessor, IDe
             SubjectId = Guid.Parse(codeGrant.SubjectId),
             FamilyId = codeGrant.FamilyId,
             AuthTime = codeGrant.AuthTime,
+            Amr = string.IsNullOrEmpty(codeGrant.Amr) ? null : codeGrant.Amr,
         };
 
         await _outbackDbContext.CodeGrants.AddAsync(outbackCodeGrant);

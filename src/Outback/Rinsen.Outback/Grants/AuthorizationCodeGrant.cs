@@ -34,4 +34,12 @@ public class AuthorizationCodeGrant
     /// Null when the session did not record an authentication time.
     /// </summary>
     public DateTimeOffset? AuthTime { get; set; }
+
+    /// <summary>
+    /// OIDC-005: the authentication methods used in the last end-user
+    /// authentication (e.g. "pwd otp"), captured at login. Carried to the ID
+    /// token's <c>amr</c> claim (emitted as a JSON array). Empty when the
+    /// session did not record any method.
+    /// </summary>
+    public string Amr { get; set; } = string.Empty;
 }

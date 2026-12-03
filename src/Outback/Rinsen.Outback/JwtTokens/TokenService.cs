@@ -42,7 +42,7 @@ internal class TokenService : ITokenService
 
         if (client.IssueRefreshToken && client.IssueIdentityToken)
         {
-            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, issuer, tokenHandler, key);
+            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, persistedGrant.Amr, issuer, tokenHandler, key);
 
             if (string.IsNullOrEmpty(refreshToken))
             {
@@ -60,7 +60,7 @@ internal class TokenService : ITokenService
         }
         else if (client.IssueIdentityToken)
         {
-            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, issuer, tokenHandler, key);
+            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, persistedGrant.Amr, issuer, tokenHandler, key);
 
             return new AccessTokenResponse
             {
@@ -133,7 +133,7 @@ internal class TokenService : ITokenService
         return tokenHandler.CreateToken(accessTokenDescriptor);
     }
 
-    private async Task<string> CreateIdentityToken(Client client, string subjectId, string? nonce, string scope, DateTimeOffset? authTime, string issuer, JsonWebTokenHandler tokenHandler, SecurityKeyWithAlgorithm key)
+    private async Task<string> CreateIdentityToken(Client client, string subjectId, string? nonce, string scope, DateTimeOffset? authTime, string? amr, string issuer, JsonWebTokenHandler tokenHandler, SecurityKeyWithAlgorithm key)
     {
         var identityTokenDescriptor = new SecurityTokenDescriptor
         {
@@ -164,6 +164,15 @@ internal class TokenService : ITokenService
             identityTokenDescriptor.Claims.Add(StandardClaims.AuthenticationTime, authTime.Value.ToUnixTimeSeconds());
         }
 
+        // OIDC-005: amr (OIDC Core §2.5, IANA OAuth Authentication Method
+        // References) — the authentication methods used in the last end-user
+        // authentication (e.g. ["pwd","otp"]), captured at login. Emitted as a
+        // JSON array; omitted when the session did not record any method.
+        if (!string.IsNullOrWhiteSpace(amr))
+        {
+            identityTokenDescriptor.Claims.Add(StandardClaims.AuthenticationMethodsReferences, amr.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        }
+
         if (client.AddUserInfoClaimsInIdentityToken)
         {
             var scopes = scope.Split(' ');
@@ -179,6 +188,7 @@ internal class TokenService : ITokenService
                     case StandardClaims.Expiration:
                     case StandardClaims.IssuedAt:
                     case StandardClaims.AuthenticationTime:
+                    case StandardClaims.AuthenticationMethodsReferences:
                     case StandardClaims.Nonce:
                     case StandardClaims.AuthenticationContextClassReference:
                     case StandardClaims.AuthorizedParty:
@@ -291,7 +301,9 @@ internal class TokenService : ITokenService
         {
             // OIDC-004: the refresh-token flow has no recorded authentication
             // time, so the ID token omits auth_time.
-            var identityTokenString = await CreateIdentityToken(client, refreshTokenGrant.SubjectId, null, refreshTokenGrant.Scope, null, issuer, tokenHandler, key);
+            // OIDC-005: likewise, no recorded authentication methods, so the
+            // ID token omits amr.
+            var identityTokenString = await CreateIdentityToken(client, refreshTokenGrant.SubjectId, null, refreshTokenGrant.Scope, null, null, issuer, tokenHandler, key);
 
             return new AccessTokenResponse
             {

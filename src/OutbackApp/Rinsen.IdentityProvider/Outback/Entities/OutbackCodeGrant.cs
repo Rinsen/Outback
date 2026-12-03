@@ -36,5 +36,10 @@ public class OutbackCodeGrant : ICreatedTimestamp
     // Nullable: pre-existing rows have no value.
     public DateTimeOffset? AuthTime { get; set; }
 
+    // OIDC-005: authentication methods used in the last end-user
+    // authentication (space-separated, e.g. "pwd otp"), captured at login.
+    // Nullable: pre-existing rows have no value.
+    public string? Amr { get; set; }
+
     public virtual OutbackClient? Client { get; set; }
 }
