@@ -81,6 +81,18 @@ namespace Rinsen.Outback.Tests
         }
 
         [Fact]
+        public async Task PromptValuesSupported_IsAdvertised()
+        {
+            var client = await CreateClientAsync();
+
+            var openIdConfigurationModel = await client.GetOpenIdConfiguration();
+
+            Assert.Equal(
+                new List<string> { "none", "login", "consent", "select_account" },
+                openIdConfigurationModel.PromptValuesSupported);
+        }
+
+        [Fact]
         public async Task ResponseTypesSupported_ContainsCode()
         {
             var client = await CreateClientAsync();

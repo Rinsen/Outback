@@ -65,4 +65,18 @@ public class AuthorizeModel
     /// </summary>
     [FromQuery(Name = "state")]
     public string State { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the prompt parameter (OIDC Core §3.1.2.1): a space-delimited
+    /// list of <c>none</c>, <c>login</c>, <c>consent</c> and/or <c>select_account</c>.
+    /// </summary>
+    /// <remarks>
+    /// <c>none</c> forbids any user interface (an error is returned when
+    /// authentication or consent would be required), <c>login</c> forces
+    /// reauthentication, <c>consent</c> forces the consent screen and
+    /// <c>select_account</c> asks the Authorization Server to let the End-User
+    /// pick an account.
+    /// </remarks>
+    [FromQuery(Name = "prompt")]
+    public string Prompt { get; set; } = string.Empty;
 }

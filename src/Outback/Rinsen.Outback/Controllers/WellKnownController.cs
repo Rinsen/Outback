@@ -54,6 +54,7 @@ public class WellKnownController : ControllerBase
             EndSessionEndpoint = $"{baseUrl}/oauth/logout",
             FrontchannelLogoutSupported = true,
             CodeChallengeMethodsSupported = ["S256"],
+            PromptValuesSupported = ["none", "login", "consent", "select_account"],
             ResponseTypesSupported = ["code"],
             IdTokenSigningAlgValuesSupported = ["ES256"],
             SubjectTypesSupported = ["public"],

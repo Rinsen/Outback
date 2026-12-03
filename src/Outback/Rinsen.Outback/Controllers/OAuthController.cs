@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
@@ -38,7 +39,23 @@ public class OAuthController : Controller
         _userInfoAccessor = userInfoAccessor;
     }
 
+    /// <summary>
+    /// The authorization endpoint (OAuth 2.1 / OIDC Core). Supports the
+    /// <c>prompt</c> parameter (OIDC Core §3.1.2.1): <c>none</c> completes the
+    /// request without any user interface (an error is returned when
+    /// authentication or consent would be required), <c>login</c> forces
+    /// reauthentication, <c>consent</c> forces the consent screen and
+    /// <c>select_account</c> is accepted as a no-op (this Authorization Server
+    /// has no account-selection UI, so the current account is used).
+    /// </summary>
+    /// <remarks>
+    /// The endpoint is reachable without a session (<c>[AllowAnonymous]</c>)
+    /// so that <c>prompt=none</c> can return <c>error=login_required</c> to the
+    /// client. A request without a session and without <c>prompt=none</c> is
+    /// challenged to the login screen, preserving the interactive flow.
+    /// </remarks>
     [HttpGet]
+    [AllowAnonymous]
     [Route("authorize")]
     public async Task<IActionResult> Authorize([FromQuery] AuthorizeModel model)
     {
@@ -88,10 +105,89 @@ public class OAuthController : Controller
                 return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequest });
             }
 
+            // OIDC-003: validate the prompt parameter (OIDC Core §3.1.2.1).
+            var prompts = model.Prompt.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+
+            foreach (var prompt in prompts)
+            {
+                if (prompt is not ("none" or "login" or "consent" or "select_account"))
+                {
+                    _logger.LogWarning("Unsupported prompt value {Prompt} for client {ClientId}", prompt, client.ClientId);
+
+                    return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequest });
+                }
+            }
+
+            var none = prompts.Contains("none");
+            var user = User;
+
+            // The End-User is not authenticated (no session, or the session is
+            // not authenticated). Handle the unauthenticated case first, because
+            // prompt=none and the interactive flows react to it differently.
+            if (user is null || user.Identity?.IsAuthenticated != true)
+            {
+                if (none)
+                {
+                    // prompt=none MUST NOT display any user-interface page, so the
+                    // request cannot be completed silently. Per OIDC Core §3.1.2.1
+                    // the error is login_required, or interaction_required when
+                    // the openid scope is not requested.
+                    var error = model.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Contains("openid")
+                        ? ErrorResponses.LoginRequired
+                        : ErrorResponses.InteractionRequired;
+
+                    return Redirect(BuildErrorRedirectUri(model, error));
+                }
+
+                // No session: send the End-User to the login screen and back here.
+                return await RedirectToLoginAsync(model);
+            }
+
+            // The End-User is authenticated, so `user` is non-null from here on.
+            if (none)
+            {
+                // prompt=none MUST NOT display any user-interface page, so the
+                // missing-consent case returns an error instead of a consent screen.
+                string noneCode;
+                if (client.ConsentRequired)
+                {
+                    noneCode = await authorizationCodeGrantHandler.GetCodeForExistingConsentAsync(client, user, model);
+
+                    if (string.IsNullOrEmpty(noneCode))
+                    {
+                        // No valid consent and no consent screen is allowed.
+                        return Redirect(BuildErrorRedirectUri(model, ErrorResponses.ConsentRequired));
+                    }
+                }
+                else
+                {
+                    noneCode = await authorizationCodeGrantHandler.CreateCodeAndStoreCodeGrantAsync(client, user, model);
+                }
+
+                return BuildCodeResponse(model, client, noneCode);
+            }
+
+            if (prompts.Contains("login"))
+            {
+                // prompt=login: force reauthentication even though a session
+                // exists — end the current session and send the End-User to the
+                // login screen.
+                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+
+                return await RedirectToLoginAsync(model);
+            }
+
             string code;
             if (client.ConsentRequired)
             {
-                code = await authorizationCodeGrantHandler.GetCodeForExistingConsentAsync(client, User, model);
+                if (prompts.Contains("consent"))
+                {
+                    // prompt=consent: present the consent screen even when a
+                    // valid saved consent exists.
+                    return View("Consent", BuildConsentModel(client, model));
+                }
+
+                code = await authorizationCodeGrantHandler.GetCodeForExistingConsentAsync(client, user, model);
 
                 if (string.IsNullOrEmpty(code))
                 {
@@ -101,8 +197,10 @@ public class OAuthController : Controller
             }
             else
             {
+                // prompt=consent is a no-op for a client that never requires
+                // consent (there is no consent screen to present).
                 // Generate and store grant
-                code = await authorizationCodeGrantHandler.CreateCodeAndStoreCodeGrantAsync(client, User, model);
+                code = await authorizationCodeGrantHandler.CreateCodeAndStoreCodeGrantAsync(client, user, model);
             }
 
             return BuildCodeResponse(model, client, code);
@@ -258,6 +356,56 @@ public class OAuthController : Controller
     {
         return Uri.TryCreate(uri, UriKind.Absolute, out var absolute)
             && (absolute.Scheme == Uri.UriSchemeHttp || absolute.Scheme == Uri.UriSchemeHttps);
+    }
+
+    /// <summary>
+    /// Sends the End-User to the login screen (a challenge on the cookie
+    /// scheme, which redirects to the scheme's login path) with a return URL
+    /// back to this authorization request.
+    /// </summary>
+    /// <remarks>
+    /// <c>login</c> is stripped from the <c>prompt</c> in the return URL so
+    /// the post-login return does not re-challenge (an infinite
+    /// reauthentication loop); the remaining prompt values are preserved so
+    /// they still apply after reauthentication (e.g. <c>prompt=login consent</c>
+    /// returns with <c>prompt=consent</c>).
+    /// </remarks>
+    private async Task<IActionResult> RedirectToLoginAsync(AuthorizeModel model)
+    {
+        var query = QueryHelpers.ParseQuery(Request.QueryString.Value);
+
+        if (query.TryGetValue("prompt", out var promptValues))
+        {
+            var kept = promptValues.ToString()
+                .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(p => !string.Equals(p, "login", StringComparison.Ordinal))
+                .ToList();
+
+            if (kept.Count == 0)
+            {
+                query.Remove("prompt");
+            }
+            else
+            {
+                query["prompt"] = string.Join(' ', kept);
+            }
+        }
+
+        // Build the return URL as a plain string: appending to a PathString
+        // would percent-encode the '?' query separator.
+        var returnUrl = (Request.PathBase + Request.Path).ToString();
+
+        if (query.Count > 0)
+        {
+            returnUrl += "?" + string.Join("&", query.Select(kv => $"{Uri.EscapeDataString(kv.Key)}={Uri.EscapeDataString(kv.Value.ToString())}"));
+        }
+
+        await HttpContext.ChallengeAsync(CookieAuthenticationDefaults.AuthenticationScheme, new AuthenticationProperties
+        {
+            RedirectUri = returnUrl,
+        });
+
+        return new EmptyResult();
     }
 
     private static string BuildRedirectUri(AuthorizeModel model, string code)

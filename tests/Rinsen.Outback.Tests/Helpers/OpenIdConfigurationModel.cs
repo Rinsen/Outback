@@ -66,6 +66,9 @@ namespace Rinsen.Outback.Tests.Helpers
         [JsonPropertyName("code_challenge_methods_supported")]
         public List<string> CodeChallengeMethodsSupported { get; set; } = new List<string>();
 
+        [JsonPropertyName("prompt_values_supported")]
+        public List<string> PromptValuesSupported { get; set; } = new List<string>();
+
         [JsonPropertyName("request_parameter_supported")]
         public bool RequestParameterSupported { get; set; }
 

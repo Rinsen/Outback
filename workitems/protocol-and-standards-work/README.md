@@ -30,7 +30,7 @@ provider + app), `src/Admin` (admin UI).
 |---|---|---|
 | [OIDC-001](OIDC-001-consent-flow.md) | [P1] Implement the consent flow (currently throws) | Done |
 | [OIDC-002](OIDC-002-rp-initiated-logout.md) | [P1] Implement RP-initiated logout (`end_session_endpoint`) | Done |
-| [OIDC-003](OIDC-003-prompt-parameter.md) | [P1] Support the `prompt` parameter | Open |
+| [OIDC-003](OIDC-003-prompt-parameter.md) | [P1] Support the `prompt` parameter | Done |
 | [OIDC-004](OIDC-004-max-age-and-auth-time.md) | [P1] Support `max_age` and issue `auth_time` | Open |
 | [OIDC-005](OIDC-005-amr-claim.md) | [P1] Issue the `amr` claim (authentication methods) | Open |
 | [OIDC-006](OIDC-006-at-hash-claim.md) | [P1] Issue the `at_hash` claim | Open |

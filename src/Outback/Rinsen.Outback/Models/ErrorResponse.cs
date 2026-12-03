@@ -135,4 +135,28 @@ public static class ErrorResponses
     /// </summary>
     public const string ExpiredToken = "expired_token";
 
+    /// <summary>
+    /// <para>Only for the authorization endpoint with prompt=none (OIDC Core §3.1.2.1)</para>
+    /// The Authorization Server requires End-User authentication. Returned when
+    /// <c>prompt=none</c> is used, the End-User is not authenticated and the
+    /// <c>openid</c> scope is requested.
+    /// </summary>
+    public const string LoginRequired = "login_required";
+
+    /// <summary>
+    /// <para>Only for the authorization endpoint with prompt=none (OIDC Core §3.1.2.1)</para>
+    /// The Authorization Server requires End-User consent. Returned when
+    /// <c>prompt=none</c> is used, the End-User is authenticated but a valid
+    /// consent does not exist.
+    /// </summary>
+    public const string ConsentRequired = "consent_required";
+
+    /// <summary>
+    /// <para>Only for the authorization endpoint with prompt=none (OIDC Core §3.1.2.1)</para>
+    /// The Authorization Server requires some interaction with the End-User.
+    /// Returned when <c>prompt=none</c> is used, the End-User is not
+    /// authenticated and the <c>openid</c> scope is not requested.
+    /// </summary>
+    public const string InteractionRequired = "interaction_required";
+
 }
