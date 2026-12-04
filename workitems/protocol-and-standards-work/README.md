@@ -34,7 +34,7 @@ provider + app), `src/Admin` (admin UI).
 | [OIDC-004](OIDC-004-max-age-and-auth-time.md) | [P1] Support `max_age` and issue `auth_time` | Done |
 | [OIDC-005](OIDC-005-amr-claim.md) | [P1] Issue the `amr` claim (authentication methods) | Done |
 | [OIDC-006](OIDC-006-at-hash-claim.md) | [P1] Issue the `at_hash` claim | Done |
-| [OIDC-007](OIDC-007-sid-claim.md) | [P1] Issue the `sid` claim | Open |
+| [OIDC-007](OIDC-007-sid-claim.md) | [P1] Issue the `sid` claim | Done |
 | [OIDC-008](OIDC-008-acr-values.md) | [P2] Support `acr_values` | Open |
 | [OIDC-009](OIDC-009-claims-parameter.md) | [P2] Support the `claims` parameter | Open |
 | [OIDC-010](OIDC-010-token-revocation.md) | [P2] Implement the token revocation endpoint (RFC 7009) | Open |

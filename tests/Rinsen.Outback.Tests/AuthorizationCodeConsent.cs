@@ -233,7 +233,7 @@ namespace Rinsen.Outback.Tests
 
         private sealed class NotUsedRefreshTokenGrantTypeHandler : IRefreshTokenGrantTypeHandler
         {
-            public Task<string> CreateNewRefreshTokenAsync(Client client, string scope, string subjectId, Guid familyId)
+            public Task<string> CreateNewRefreshTokenAsync(Client client, string scope, string subjectId, Guid familyId, string sessionId)
             {
                 throw new NotImplementedException();
             }

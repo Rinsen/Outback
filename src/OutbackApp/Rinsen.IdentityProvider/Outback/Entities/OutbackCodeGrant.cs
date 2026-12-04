@@ -41,5 +41,9 @@ public class OutbackCodeGrant : ICreatedTimestamp
     // Nullable: pre-existing rows have no value.
     public string? Amr { get; set; }
 
+    // OIDC-007: session identifier (sid), generated at login and stable for
+    // the lifetime of the session. Nullable: pre-existing rows have no value.
+    public string? SessionId { get; set; }
+
     public virtual OutbackClient? Client { get; set; }
 }

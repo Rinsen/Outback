@@ -42,4 +42,12 @@ public class AuthorizationCodeGrant
     /// session did not record any method.
     /// </summary>
     public string Amr { get; set; } = string.Empty;
+
+    /// <summary>
+    /// OIDC-007: the session identifier (the <c>sid</c> claim), generated at
+    /// login and stable for the lifetime of the session. Carried to the ID
+    /// token's <c>sid</c> claim (OIDC Core §2.5, OIDC Session Management 1.0).
+    /// Empty when the session did not record one.
+    /// </summary>
+    public string SessionId { get; set; } = string.Empty;
 }

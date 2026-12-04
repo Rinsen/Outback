@@ -91,7 +91,7 @@ namespace Rinsen.Outback.Grants
             AccessTokenResponse accessTokenResponse;
             if (client.IssueRefreshToken)
             {
-                var refreshToken = await _refreshTokenGrantTypeHandler.CreateNewRefreshTokenAsync(client, persistedGrant.Scope, persistedGrant.SubjectId, persistedGrant.FamilyId);
+                var refreshToken = await _refreshTokenGrantTypeHandler.CreateNewRefreshTokenAsync(client, persistedGrant.Scope, persistedGrant.SubjectId, persistedGrant.FamilyId, persistedGrant.SessionId);
 
                 accessTokenResponse = await _tokenFactory.CreateTokenResponseAsync(client, persistedGrant, refreshToken, issuer);
             }
@@ -214,7 +214,8 @@ namespace Rinsen.Outback.Grants
                 Expires = DateTimeOffset.UtcNow.AddSeconds(client.AuthorityCodeLifetime),
                 Created = DateTimeOffset.UtcNow,
                 AuthTime = GetAuthTime(user),
-                Amr = GetAmr(user)
+                Amr = GetAmr(user),
+                SessionId = GetSessionId(user)
             };
 
             SetSubjectId(user, grant);
@@ -252,6 +253,18 @@ namespace Rinsen.Outback.Grants
         private static string GetAmr(ClaimsPrincipal user)
         {
             return string.Join(' ', user.FindAll("amr").Select(m => m.Value).Where(m => !string.IsNullOrEmpty(m)));
+        }
+
+        /// <summary>
+        /// OIDC-007: reads the <c>sid</c> claim (the session identifier,
+        /// generated at login) from the user principal. Returns empty when the
+        /// claim is missing, in which case the ID token omits <c>sid</c>.
+        /// </summary>
+        private static string GetSessionId(ClaimsPrincipal user)
+        {
+            var sessionId = user.FindFirstValue("sid");
+
+            return sessionId ?? string.Empty;
         }
     }
 }

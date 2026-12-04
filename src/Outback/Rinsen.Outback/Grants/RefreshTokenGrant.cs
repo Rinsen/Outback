@@ -26,4 +26,12 @@ public class RefreshTokenGrant
     /// When the grant was consumed (resolved), or null if it was still usable when it was looked up.
     /// </summary>
     public DateTimeOffset? Resolved { get; set; }
+
+    /// <summary>
+    /// OIDC-007: the session identifier (the <c>sid</c> claim) of the session
+    /// this grant was created for. Carried to the ID token's <c>sid</c> claim
+    /// and copied to rotated grants so the <c>sid</c> stays stable across the
+    /// session. Empty when the session did not record one.
+    /// </summary>
+    public string SessionId { get; set; } = string.Empty;
 }

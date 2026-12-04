@@ -136,6 +136,7 @@ public class OutbackTableInstallation : DatabaseVersion
         outbackCodeGrantsTable.AddColumn(m => m.CodeChallengeMethod, 200);
         outbackCodeGrantsTable.AddColumn(m => m.AuthTime);
         outbackCodeGrantsTable.AddColumn(m => m.Amr, 200).Null();
+        outbackCodeGrantsTable.AddColumn(m => m.SessionId, 200).Null();
         outbackCodeGrantsTable.AddColumn(m => m.Expires);
         outbackCodeGrantsTable.AddColumn(m => m.FamilyId);
         outbackCodeGrantsTable.AddColumn(m => m.Nonce, 1000).Null();
@@ -160,6 +161,7 @@ public class OutbackTableInstallation : DatabaseVersion
         outbackRefreshTokenGrantsTable.AddColumn(m => m.Expires);
         outbackRefreshTokenGrantsTable.AddColumn(m => m.RefreshToken, 200);
         outbackRefreshTokenGrantsTable.AddColumn(m => m.FamilyId);
+        outbackRefreshTokenGrantsTable.AddColumn(m => m.SessionId, 200).Null();
         outbackRefreshTokenGrantsTable.AddColumn(m => m.Resolved);
         outbackRefreshTokenGrantsTable.AddColumn(m => m.Scope, 2000);
         outbackRefreshTokenGrantsTable.AddColumn(m => m.SubjectId).ForeignKey("Identities", "IdentityId");

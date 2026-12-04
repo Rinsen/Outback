@@ -51,6 +51,7 @@ public class GrantAccessor : ICodeGrantAccessor, IRefreshTokenGrantAccessor, IDe
             SubjectId = outbackCodeGrant.SubjectId.ToString(),
             AuthTime = outbackCodeGrant.AuthTime,
             Amr = outbackCodeGrant.Amr ?? string.Empty,
+            SessionId = outbackCodeGrant.SessionId ?? string.Empty,
         };
     }
 
@@ -145,6 +146,7 @@ public class GrantAccessor : ICodeGrantAccessor, IRefreshTokenGrantAccessor, IDe
             RefreshToken = outbackRefreshTokenGrant.RefreshToken,
             FamilyId = outbackRefreshTokenGrant.FamilyId,
             Resolved = wasResolved,
+            SessionId = outbackRefreshTokenGrant.SessionId ?? string.Empty,
         };
     }
 
@@ -180,6 +182,7 @@ public class GrantAccessor : ICodeGrantAccessor, IRefreshTokenGrantAccessor, IDe
             FamilyId = codeGrant.FamilyId,
             AuthTime = codeGrant.AuthTime,
             Amr = string.IsNullOrEmpty(codeGrant.Amr) ? null : codeGrant.Amr,
+            SessionId = string.IsNullOrEmpty(codeGrant.SessionId) ? null : codeGrant.SessionId,
         };
 
         await _outbackDbContext.CodeGrants.AddAsync(outbackCodeGrant);
@@ -266,6 +269,7 @@ public class GrantAccessor : ICodeGrantAccessor, IRefreshTokenGrantAccessor, IDe
             Scope = refreshTokenGrant.Scope,
             SubjectId = Guid.Parse(refreshTokenGrant.SubjectId),
             FamilyId = refreshTokenGrant.FamilyId,
+            SessionId = string.IsNullOrEmpty(refreshTokenGrant.SessionId) ? null : refreshTokenGrant.SessionId,
         });
 
         await _outbackDbContext.SaveChangesAsync();

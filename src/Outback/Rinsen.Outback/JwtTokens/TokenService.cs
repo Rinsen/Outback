@@ -45,7 +45,7 @@ internal class TokenService : ITokenService
 
         if (client.IssueRefreshToken && client.IssueIdentityToken)
         {
-            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, persistedGrant.Amr, accessTokenString, issuer, tokenHandler, key);
+            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, persistedGrant.Amr, persistedGrant.SessionId, accessTokenString, issuer, tokenHandler, key);
 
             if (string.IsNullOrEmpty(refreshToken))
             {
@@ -63,7 +63,7 @@ internal class TokenService : ITokenService
         }
         else if (client.IssueIdentityToken)
         {
-            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, persistedGrant.Amr, accessTokenString, issuer, tokenHandler, key);
+            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, persistedGrant.Amr, persistedGrant.SessionId, accessTokenString, issuer, tokenHandler, key);
 
             return new AccessTokenResponse
             {
@@ -136,7 +136,7 @@ internal class TokenService : ITokenService
         return tokenHandler.CreateToken(accessTokenDescriptor);
     }
 
-    private async Task<string> CreateIdentityToken(Client client, string subjectId, string? nonce, string scope, DateTimeOffset? authTime, string? amr, string? accessToken, string issuer, JsonWebTokenHandler tokenHandler, SecurityKeyWithAlgorithm key)
+    private async Task<string> CreateIdentityToken(Client client, string subjectId, string? nonce, string scope, DateTimeOffset? authTime, string? amr, string? sessionId, string? accessToken, string issuer, JsonWebTokenHandler tokenHandler, SecurityKeyWithAlgorithm key)
     {
         var identityTokenDescriptor = new SecurityTokenDescriptor
         {
@@ -185,6 +185,14 @@ internal class TokenService : ITokenService
             identityTokenDescriptor.Claims.Add(StandardClaims.AuthenticationMethodsReferences, amr.Split(' ', StringSplitOptions.RemoveEmptyEntries));
         }
 
+        // OIDC-007: sid (OIDC Core §2.5, OIDC Session Management 1.0) — the
+        // session identifier, generated at login and stable for the lifetime
+        // of the session. Omitted when the session did not record one.
+        if (!string.IsNullOrEmpty(sessionId))
+        {
+            identityTokenDescriptor.Claims.Add(StandardClaims.SessionId, sessionId);
+        }
+
         if (client.AddUserInfoClaimsInIdentityToken)
         {
             var scopes = scope.Split(' ');
@@ -205,6 +213,7 @@ internal class TokenService : ITokenService
                     case StandardClaims.AuthenticationContextClassReference:
                     case StandardClaims.AuthorizedParty:
                     case StandardClaims.AccessTokenHash:
+                    case StandardClaims.SessionId:
                         // Ignore OpenId standard claims
                         break;
                     default:
@@ -330,7 +339,9 @@ internal class TokenService : ITokenService
             // ID token omits amr.
             // OIDC-006: the access token is still issued alongside, so at_hash
             // binds the ID token to it.
-            var identityTokenString = await CreateIdentityToken(client, refreshTokenGrant.SubjectId, null, refreshTokenGrant.Scope, null, null, accessTokenString, issuer, tokenHandler, key);
+            // OIDC-007: the session identifier is carried on the refresh grant,
+            // so the ID token keeps the same sid across the session.
+            var identityTokenString = await CreateIdentityToken(client, refreshTokenGrant.SubjectId, null, refreshTokenGrant.Scope, null, null, refreshTokenGrant.SessionId, accessTokenString, issuer, tokenHandler, key);
 
             return new AccessTokenResponse
             {
