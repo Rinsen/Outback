@@ -2,7 +2,10 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using Rinsen.Outback.Accessors;
@@ -42,7 +45,7 @@ internal class TokenService : ITokenService
 
         if (client.IssueRefreshToken && client.IssueIdentityToken)
         {
-            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, persistedGrant.Amr, issuer, tokenHandler, key);
+            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, persistedGrant.Amr, accessTokenString, issuer, tokenHandler, key);
 
             if (string.IsNullOrEmpty(refreshToken))
             {
@@ -60,7 +63,7 @@ internal class TokenService : ITokenService
         }
         else if (client.IssueIdentityToken)
         {
-            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, persistedGrant.Amr, issuer, tokenHandler, key);
+            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, persistedGrant.Amr, accessTokenString, issuer, tokenHandler, key);
 
             return new AccessTokenResponse
             {
@@ -133,7 +136,7 @@ internal class TokenService : ITokenService
         return tokenHandler.CreateToken(accessTokenDescriptor);
     }
 
-    private async Task<string> CreateIdentityToken(Client client, string subjectId, string? nonce, string scope, DateTimeOffset? authTime, string? amr, string issuer, JsonWebTokenHandler tokenHandler, SecurityKeyWithAlgorithm key)
+    private async Task<string> CreateIdentityToken(Client client, string subjectId, string? nonce, string scope, DateTimeOffset? authTime, string? amr, string? accessToken, string issuer, JsonWebTokenHandler tokenHandler, SecurityKeyWithAlgorithm key)
     {
         var identityTokenDescriptor = new SecurityTokenDescriptor
         {
@@ -154,6 +157,15 @@ internal class TokenService : ITokenService
         if (!string.IsNullOrEmpty(nonce))
         {
             identityTokenDescriptor.Claims.Add(StandardClaims.Nonce, nonce);
+        }
+
+        // OIDC-006: at_hash (OIDC Core §2.5) — the base64url encoding of the
+        // left-most half of SHA-256 over the ASCII access token, binding the ID
+        // token to the access token issued alongside it. Omitted when no access
+        // token is present.
+        if (!string.IsNullOrEmpty(accessToken))
+        {
+            identityTokenDescriptor.Claims.Add(StandardClaims.AccessTokenHash, ComputeAtHash(accessToken));
         }
 
         // OIDC-004: auth_time (OIDC Core §2.5/§3.1.3.4) — the time of the last
@@ -192,6 +204,7 @@ internal class TokenService : ITokenService
                     case StandardClaims.Nonce:
                     case StandardClaims.AuthenticationContextClassReference:
                     case StandardClaims.AuthorizedParty:
+                    case StandardClaims.AccessTokenHash:
                         // Ignore OpenId standard claims
                         break;
                     default:
@@ -202,6 +215,18 @@ internal class TokenService : ITokenService
         }
 
         return tokenHandler.CreateToken(identityTokenDescriptor);
+    }
+
+    /// <summary>
+    /// OIDC-006: computes the <c>at_hash</c> value — the base64url encoding of
+    /// the left-most half of the SHA-256 hash of the ASCII representation of the
+    /// access token (OIDC Core §2.5).
+    /// </summary>
+    private static string ComputeAtHash(string accessToken)
+    {
+        var hash = SHA256.HashData(Encoding.ASCII.GetBytes(accessToken));
+
+        return WebEncoders.Base64UrlEncode(hash.AsSpan(0, hash.Length / 2).ToArray());
     }
 
     public async Task<AccessTokenResponse> CreateTokenResponseAsync(Client client, string issuer)
@@ -303,7 +328,9 @@ internal class TokenService : ITokenService
             // time, so the ID token omits auth_time.
             // OIDC-005: likewise, no recorded authentication methods, so the
             // ID token omits amr.
-            var identityTokenString = await CreateIdentityToken(client, refreshTokenGrant.SubjectId, null, refreshTokenGrant.Scope, null, null, issuer, tokenHandler, key);
+            // OIDC-006: the access token is still issued alongside, so at_hash
+            // binds the ID token to it.
+            var identityTokenString = await CreateIdentityToken(client, refreshTokenGrant.SubjectId, null, refreshTokenGrant.Scope, null, null, accessTokenString, issuer, tokenHandler, key);
 
             return new AccessTokenResponse
             {

@@ -70,6 +70,13 @@ public class StandardClaims
     public const string SessionId = "sid";
 
     /// <summary>
+    /// Access token hash used to bind an ID Token to a specific OAuth 2.0 Access Token. Its value is the base64url encoding of the left-most half of the hash of the octets of the ASCII representation of the access_token value, where the hash algorithm used is the hash algorithm used in the JWT Header's "alg" member.
+    /// string
+    /// OpenID Connect Core 1.0
+    /// </summary>
+    public const string AccessTokenHash = "at_hash";
+
+    /// <summary>
     /// Actor.
     /// string
     /// RFC8693

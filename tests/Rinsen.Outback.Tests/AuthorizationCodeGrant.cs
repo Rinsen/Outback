@@ -68,13 +68,16 @@ namespace Rinsen.Outback.Tests
             Assert.Single(accessToken.Claims, m => m.Key == "nbf");
             Assert.Single(accessToken.Claims, m => m.Key == "iat");
 
-            Assert.Equal(6, identityToken.Claims.Count());
+            // OIDC-006: at_hash is present (the access token is issued alongside),
+            // so the ID token carries 7 claims.
+            Assert.Equal(7, identityToken.Claims.Count());
             Assert.Equal("Test user", identityToken.Claims.Single(m => m.Key == "sub").Value);
             Assert.Equal("https://localhost", identityToken.Claims.Single(m => m.Key == "iss").Value);
             Assert.Equal("PKCEWebClientId", identityToken.Claims.Single(m => m.Key == "aud").Value);
             Assert.Single(identityToken.Claims, m => m.Key == "exp");
             Assert.Single(identityToken.Claims, m => m.Key == "nbf");
             Assert.Single(identityToken.Claims, m => m.Key == "iat");
+            Assert.Equal(ComputeAtHash(tokenResponse.AccessToken), identityToken.Claims.Single(m => m.Key == "at_hash").Value);
         }
 
         private static async Task<AccessTokenResponse?> GetTokenResponse(HttpClient client, string codeVerifier, string code)
@@ -93,6 +96,18 @@ namespace Rinsen.Outback.Tests
             tokenResponse.EnsureSuccessStatusCode();
 
             return await tokenResponse.Content.ReadFromJsonAsync<AccessTokenResponse>();
+        }
+
+        /// <summary>
+        /// OIDC-006: recomputes the <c>at_hash</c> value (OIDC Core §2.5) — the
+        /// base64url encoding of the left-most half of SHA-256 over the ASCII
+        /// access token.
+        /// </summary>
+        private static string ComputeAtHash(string accessToken)
+        {
+            var hash = SHA256.HashData(Encoding.ASCII.GetBytes(accessToken));
+
+            return WebEncoders.Base64UrlEncode(hash.AsSpan(0, hash.Length / 2).ToArray());
         }
 
         private async Task<string> GetCodeAsync(string codeVerifier, HttpClient client, string clientId)
