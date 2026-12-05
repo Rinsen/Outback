@@ -186,6 +186,11 @@ public class OAuthController : Controller
 
             // The End-User is authenticated, so `user` is non-null from here on.
 
+            // OIDC-012: the session_state value (OIDC Session Management 1.0),
+            // derived from the session identifier (sid). It is stable for the
+            // session, so a Relying Party can detect when the session changes.
+            var sessionState = SessionState.Create(user.FindFirstValue(StandardClaims.SessionId));
+
             // OIDC-004: max_age (OIDC Core §3.1.3.4) — the last end-user
             // authentication is older than max_age, so the session is stale and
             // the End-User MUST reauthenticate.
@@ -256,7 +261,7 @@ public class OAuthController : Controller
                     noneCode = await authorizationCodeGrantHandler.CreateCodeAndStoreCodeGrantAsync(client, user, model);
                 }
 
-                return BuildCodeResponse(model, client, noneCode);
+                return BuildCodeResponse(model, client, noneCode, sessionState);
             }
 
             if (prompts.Contains("login"))
@@ -295,7 +300,7 @@ public class OAuthController : Controller
                 code = await authorizationCodeGrantHandler.CreateCodeAndStoreCodeGrantAsync(client, user, model);
             }
 
-            return BuildCodeResponse(model, client, code);
+            return BuildCodeResponse(model, client, code, sessionState);
         }
 
         var errorString = string.Join("; ", ModelState.Values.SelectMany(x => x.Errors).Select(x => x.ErrorMessage));
@@ -367,7 +372,11 @@ public class OAuthController : Controller
 
             var code = await authorizationCodeGrantHandler.CreateCodeAndStoreCodeGrantAsync(client, User, authorizeModel);
 
-            return BuildCodeResponse(authorizeModel, client, code);
+            // OIDC-012: the session_state value (OIDC Session Management 1.0),
+            // derived from the session identifier (sid).
+            var sessionState = SessionState.Create(User.FindFirstValue(StandardClaims.SessionId));
+
+            return BuildCodeResponse(authorizeModel, client, code, sessionState);
         }
 
         // The user denied the request — redirect back to the client with access_denied.
@@ -541,7 +550,7 @@ public class OAuthController : Controller
         return new EmptyResult();
     }
 
-    private static string BuildRedirectUri(AuthorizeModel model, string code)
+    private static string BuildRedirectUri(AuthorizeModel model, string code, string? sessionState)
     {
         var uri = model.RedirectUri;
 
@@ -550,6 +559,12 @@ public class OAuthController : Controller
         if (!string.IsNullOrEmpty(model.State))
         {
             uri = QueryHelpers.AddQueryString(uri, "state", model.State);
+        }
+
+        // OIDC-012: the opaque session_state value (OIDC Session Management 1.0).
+        if (!string.IsNullOrEmpty(sessionState))
+        {
+            uri = QueryHelpers.AddQueryString(uri, "session_state", sessionState);
         }
 
         if (!string.IsNullOrEmpty(model.Scope))
@@ -606,7 +621,12 @@ public class OAuthController : Controller
     /// requested response mode (a 302 redirect by default, or the form_post response
     /// mode when requested).
     /// </summary>
-    private IActionResult BuildCodeResponse(AuthorizeModel model, Client client, string code)
+    /// <param name="sessionState">
+    /// OIDC-012: the opaque <c>session_state</c> value (OIDC Session Management
+    /// 1.0), included in both response modes so a Relying Party can maintain the
+    /// End-User's session and detect when it changes.
+    /// </param>
+    private IActionResult BuildCodeResponse(AuthorizeModel model, Client client, string code, string? sessionState)
     {
         // If no redirect_uri is provided but the client have only one redirect uri we use that uri (2.3.3).
         if (string.IsNullOrEmpty(model.RedirectUri))
@@ -623,10 +643,10 @@ public class OAuthController : Controller
                 Code = code,
                 FormPostUri = model.RedirectUri,
                 Scope = model.Scope,
-                SessionState = null,
+                SessionState = sessionState,
                 State = model.State
             }),
-            _ => Redirect(BuildRedirectUri(model, code)),// Redirect the code response as a 302 Redirect
+            _ => Redirect(BuildRedirectUri(model, code, sessionState)),// Redirect the code response as a 302 Redirect
         };
     }
 

@@ -39,7 +39,7 @@ provider + app), `src/Admin` (admin UI).
 | [OIDC-009](OIDC-009-claims-parameter.md) | [P2] Support the `claims` parameter | Done |
 | [OIDC-010](OIDC-010-token-revocation.md) | [P2] Implement the token revocation endpoint (RFC 7009) | Done |
 | [OIDC-011](OIDC-011-back-channel-logout.md) | [P2] Implement back-channel logout | Open |
-| [OIDC-012](OIDC-012-session-state.md) | [P3] Populate `session_state` | Open |
+| [OIDC-012](OIDC-012-session-state.md) | [P3] Populate `session_state` | Done |
 
 ### Area 2 — Modern Standards
 
