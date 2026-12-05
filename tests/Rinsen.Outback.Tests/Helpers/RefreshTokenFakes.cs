@@ -67,6 +67,8 @@ namespace Rinsen.Outback.Tests.Helpers
             return Task.CompletedTask;
         }
 
+        public Task<RefreshTokenGrant?> RevokeRefreshTokenAsync(string refreshToken, string clientId) => throw new NotSupportedException();
+
         public Task<Rinsen.Outback.Grants.AuthorizationCodeGrant> GetCodeGrantAsync(string code) => throw new NotSupportedException();
 
         public Task<PersistedGrant?> GetConsentAsync(string clientId, string subjectId, string scope) => throw new NotSupportedException();

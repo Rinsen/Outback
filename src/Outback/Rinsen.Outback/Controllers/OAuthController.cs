@@ -37,17 +37,20 @@ public class OAuthController : Controller
     private readonly IEnumerable<IGrantTypeHandler> _grantTypeHandlers;
     private readonly ILogger<OAuthController> _logger;
     private readonly IUserInfoAccessor _userInfoAccessor;
+    private readonly IRefreshTokenGrantAccessor _refreshTokenGrantAccessor;
 
     public OAuthController(
         IClientService clientService,
         IEnumerable<IGrantTypeHandler> grantTypeHandlers,
         ILogger<OAuthController> logger,
-        IUserInfoAccessor userInfoAccessor)
+        IUserInfoAccessor userInfoAccessor,
+        IRefreshTokenGrantAccessor refreshTokenGrantAccessor)
     {
         _clientService = clientService;
         _grantTypeHandlers = grantTypeHandlers;
         _logger = logger;
         _userInfoAccessor = userInfoAccessor;
+        _refreshTokenGrantAccessor = refreshTokenGrantAccessor;
     }
 
     /// <summary>
@@ -686,6 +689,75 @@ public class OAuthController : Controller
             AddCacheControlHeader();
 
             return Json(result.AccessTokenResponse);
+        }
+
+        return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequest });
+    }
+
+    /// <summary>
+    /// OIDC-010: the token revocation endpoint (RFC 7009). A client authenticates
+    /// and submits a token to revoke. Revoking a refresh token marks the grant (and,
+    /// per policy, its rotation family) as resolved so it can no longer be used.
+    /// Per RFC 7009 §2.1 the endpoint answers <c>200</c> for an unknown or already
+    /// revoked token (so responses do not leak which tokens exist); a token that
+    /// belongs to a different client is rejected with <c>400</c>.
+    /// </summary>
+    [HttpPost]
+    [AllowAnonymous]
+    [Route("revoke")]
+    [EnableRateLimiting(RateLimitingPolicies.Credentials)]
+    public async Task<IActionResult> Revoke([FromForm] RevokeModel model)
+    {
+        if (ModelState.IsValid)
+        {
+            ClientIdentity clientIdentity;
+            try
+            {
+                clientIdentity = ClientIdentityHelper.GetClientIdentity(model, Request.Headers);
+            }
+            catch (Exception e)
+            {
+                _logger.LogError(e, "Failed to get client credentials for revocation");
+
+                return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidClient });
+            }
+
+            Client client;
+            try
+            {
+                client = await _clientService.GetClient(clientIdentity);
+            }
+            catch (Exception)
+            {
+                _logger.LogError("Client {clientId} is not found", model.ClientId);
+
+                return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidClient });
+            }
+
+            var grant = await _refreshTokenGrantAccessor.RevokeRefreshTokenAsync(model.Token, client.ClientId);
+
+            if (grant == default)
+            {
+                // RFC 7009 §2.1: an unrecognized token is answered with 200 so the
+                // response does not reveal whether the token exists.
+                AddCacheControlHeader();
+
+                return Ok();
+            }
+
+            if (!string.Equals(grant.ClientId, client.ClientId, StringComparison.Ordinal))
+            {
+                // The token belongs to a different client: reject it (consistent with
+                // the refresh flow's client-ownership check).
+                _logger.LogWarning("Client {clientId} attempted to revoke a token owned by {ownerClientId}", client.ClientId, grant.ClientId);
+
+                return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidGrant });
+            }
+
+            AddCorsHeaderIfRequiredAndSupported(client);
+            AddCacheControlHeader();
+
+            return Ok();
         }
 
         return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequest });

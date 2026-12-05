@@ -21,6 +21,9 @@ namespace Rinsen.Outback.Tests.Helpers
         [JsonPropertyName("token_endpoint")]
         public string TokenEndpoint { get; set; } = string.Empty;
 
+        [JsonPropertyName("revocation_endpoint")]
+        public string RevocationEndpoint { get; set; } = string.Empty;
+
         [JsonPropertyName("userinfo_endpoint")]
         public string UserInfoEndpoint { get; set; } = string.Empty;
 
@@ -59,6 +62,9 @@ namespace Rinsen.Outback.Tests.Helpers
 
         [JsonPropertyName("token_endpoint_auth_methods_supported")]
         public List<string> TokenEndpointAuthMethodsSupported { get; set; } = new List<string>();
+
+        [JsonPropertyName("revocation_endpoint_auth_methods_supported")]
+        public List<string> RevocationEndpointAuthMethodsSupported { get; set; } = new List<string>();
 
         [JsonPropertyName("subject_types_supported")]
         public List<string> SubjectTypesSupported { get; set; } = new List<string>();

@@ -224,6 +224,8 @@ namespace Rinsen.Outback.Tests
 
             public Task RevokeRefreshTokenFamilyAsync(Guid familyId) => throw new NotSupportedException();
 
+            public Task<RefreshTokenGrant?> RevokeRefreshTokenAsync(string refreshToken, string clientId) => throw new NotSupportedException();
+
             public Task<DeviceCodeGrant> GetDeviceAuthorizationGrantAsync(string deviceCode) => throw new NotSupportedException();
 
             public Task SaveDeviceAuthorizationGrantAsync(DeviceCodeGrant deviceAuthorizationGrant) => throw new NotSupportedException();

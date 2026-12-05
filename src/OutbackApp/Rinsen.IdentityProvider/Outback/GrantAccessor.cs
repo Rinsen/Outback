@@ -164,6 +164,62 @@ public class GrantAccessor : ICodeGrantAccessor, IRefreshTokenGrantAccessor, IDe
         await _outbackDbContext.SaveChangesAsync();
     }
 
+    public async Task<RefreshTokenGrant?> RevokeRefreshTokenAsync(string refreshToken, string clientId)
+    {
+        // Look the grant up by token value without consuming it, so ownership can be
+        // verified before anything is revoked (RFC 7009).
+        var outbackRefreshTokenGrant = await _outbackDbContext.RefreshTokenGrants.Include(m => m.Client).SingleOrDefaultAsync(m => m.RefreshToken == refreshToken);
+
+        if (outbackRefreshTokenGrant == default || outbackRefreshTokenGrant.Client is null)
+        {
+            return null;
+        }
+
+        var grantClientId = outbackRefreshTokenGrant.Client.ClientId;
+
+        // Only the owning client may revoke the token. When it belongs to a
+        // different client, return it untouched so the caller can reject the
+        // request (matching the refresh flow's client-ownership check).
+        if (!string.Equals(grantClientId, clientId, StringComparison.Ordinal))
+        {
+            return ToRefreshTokenGrant(outbackRefreshTokenGrant);
+        }
+
+        // The owning client revokes the token: mark it resolved (preserving an
+        // existing resolution time) and, per policy, revoke its rotation family.
+        outbackRefreshTokenGrant.Resolved ??= DateTimeOffset.Now;
+
+        if (outbackRefreshTokenGrant.FamilyId != Guid.Empty)
+        {
+            var familyGrants = await _outbackDbContext.RefreshTokenGrants.Where(m => m.FamilyId == outbackRefreshTokenGrant.FamilyId).ToListAsync();
+
+            foreach (var grant in familyGrants)
+            {
+                grant.Resolved ??= DateTimeOffset.Now;
+            }
+        }
+
+        await _outbackDbContext.SaveChangesAsync();
+
+        return ToRefreshTokenGrant(outbackRefreshTokenGrant);
+    }
+
+    private static RefreshTokenGrant ToRefreshTokenGrant(OutbackRefreshTokenGrant outbackRefreshTokenGrant)
+    {
+        return new RefreshTokenGrant
+        {
+            ClientId = outbackRefreshTokenGrant.Client!.ClientId,
+            Created = outbackRefreshTokenGrant.Created,
+            Expires = outbackRefreshTokenGrant.Expires,
+            Scope = outbackRefreshTokenGrant.Scope,
+            SubjectId = outbackRefreshTokenGrant.SubjectId.ToString(),
+            RefreshToken = outbackRefreshTokenGrant.RefreshToken,
+            FamilyId = outbackRefreshTokenGrant.FamilyId,
+            Resolved = outbackRefreshTokenGrant.Resolved,
+            SessionId = outbackRefreshTokenGrant.SessionId ?? string.Empty,
+        };
+    }
+
     public async Task SaveCodeGrantAsync(AuthorizationCodeGrant codeGrant)
     {
         var clientIntId = await _outbackDbContext.Clients.Where(m => m.ClientId == codeGrant.ClientId).Select(m => m.Id).SingleAsync();

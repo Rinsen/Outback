@@ -331,7 +331,8 @@ namespace Rinsen.Outback.Tests
                 clientService,
                 new IGrantTypeHandler[] { authorizationCodeGrantHandler },
                 NullLogger<OAuthController>.Instance,
-                new FakeUserInfoAccessor())
+                new FakeUserInfoAccessor(),
+                new FakeGrantAccessor(null))
             {
                 ControllerContext = new ControllerContext
                 {

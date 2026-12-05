@@ -37,7 +37,7 @@ provider + app), `src/Admin` (admin UI).
 | [OIDC-007](OIDC-007-sid-claim.md) | [P1] Issue the `sid` claim | Done |
 | [OIDC-008](OIDC-008-acr-values.md) | [P2] Support `acr_values` | Done |
 | [OIDC-009](OIDC-009-claims-parameter.md) | [P2] Support the `claims` parameter | Done |
-| [OIDC-010](OIDC-010-token-revocation.md) | [P2] Implement the token revocation endpoint (RFC 7009) | Open |
+| [OIDC-010](OIDC-010-token-revocation.md) | [P2] Implement the token revocation endpoint (RFC 7009) | Done |
 | [OIDC-011](OIDC-011-back-channel-logout.md) | [P2] Implement back-channel logout | Open |
 | [OIDC-012](OIDC-012-session-state.md) | [P3] Populate `session_state` | Open |
 

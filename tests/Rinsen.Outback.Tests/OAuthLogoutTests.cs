@@ -18,6 +18,7 @@ using Rinsen.Outback.Clients;
 using Rinsen.Outback.Controllers;
 using Rinsen.Outback.Grants;
 using Rinsen.Outback.Models;
+using Rinsen.Outback.Tests.Helpers;
 using Xunit;
 
 namespace Rinsen.Outback.Tests
@@ -190,7 +191,8 @@ namespace Rinsen.Outback.Tests
                 clientService,
                 new IGrantTypeHandler[0],
                 NullLogger<OAuthController>.Instance,
-                new FakeUserInfoAccessor())
+                new FakeUserInfoAccessor(),
+                new FakeGrantAccessor(null))
             {
                 ControllerContext = new ControllerContext
                 {

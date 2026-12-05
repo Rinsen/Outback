@@ -72,6 +72,11 @@ namespace SampleServer.InMemoryAccessors
             throw new NotImplementedException();
         }
 
+        public Task<RefreshTokenGrant?> RevokeRefreshTokenAsync(string refreshToken, string clientId)
+        {
+            throw new NotImplementedException();
+        }
+
         public Task ResolveDeviceAuthorizationGrantAsync(string deviceCode)
         {
             if (_persistedDeviceAuthorizationGrant.TryGetValue(deviceCode, out var deviceGrant))

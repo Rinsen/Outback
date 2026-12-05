@@ -81,6 +81,20 @@ namespace Rinsen.Outback.Tests
         }
 
         [Fact]
+        public async Task RevocationEndpoint_IsAdvertised()
+        {
+            var client = await CreateClientAsync();
+
+            var openIdConfigurationModel = await client.GetOpenIdConfiguration();
+
+            // OIDC-010: the revocation endpoint (RFC 7009) and its auth methods
+            // must be advertised in the discovery document.
+            Assert.Equal("http://localhost/oauth/revoke", openIdConfigurationModel.RevocationEndpoint);
+            Assert.Contains("client_secret_basic", openIdConfigurationModel.RevocationEndpointAuthMethodsSupported);
+            Assert.Contains("client_secret_post", openIdConfigurationModel.RevocationEndpointAuthMethodsSupported);
+        }
+
+        [Fact]
         public async Task PromptValuesSupported_IsAdvertised()
         {
             var client = await CreateClientAsync();
