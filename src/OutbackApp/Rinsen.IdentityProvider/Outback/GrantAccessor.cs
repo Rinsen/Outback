@@ -52,6 +52,7 @@ public class GrantAccessor : ICodeGrantAccessor, IRefreshTokenGrantAccessor, IDe
             AuthTime = outbackCodeGrant.AuthTime,
             Amr = outbackCodeGrant.Amr ?? string.Empty,
             SessionId = outbackCodeGrant.SessionId ?? string.Empty,
+            Acr = outbackCodeGrant.Acr ?? string.Empty,
         };
     }
 
@@ -183,6 +184,7 @@ public class GrantAccessor : ICodeGrantAccessor, IRefreshTokenGrantAccessor, IDe
             AuthTime = codeGrant.AuthTime,
             Amr = string.IsNullOrEmpty(codeGrant.Amr) ? null : codeGrant.Amr,
             SessionId = string.IsNullOrEmpty(codeGrant.SessionId) ? null : codeGrant.SessionId,
+            Acr = string.IsNullOrEmpty(codeGrant.Acr) ? null : codeGrant.Acr,
         };
 
         await _outbackDbContext.CodeGrants.AddAsync(outbackCodeGrant);

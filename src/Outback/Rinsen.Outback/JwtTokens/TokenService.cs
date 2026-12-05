@@ -45,7 +45,7 @@ internal class TokenService : ITokenService
 
         if (client.IssueRefreshToken && client.IssueIdentityToken)
         {
-            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, persistedGrant.Amr, persistedGrant.SessionId, accessTokenString, issuer, tokenHandler, key);
+            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, persistedGrant.Amr, persistedGrant.Acr, persistedGrant.SessionId, accessTokenString, issuer, tokenHandler, key);
 
             if (string.IsNullOrEmpty(refreshToken))
             {
@@ -63,7 +63,7 @@ internal class TokenService : ITokenService
         }
         else if (client.IssueIdentityToken)
         {
-            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, persistedGrant.Amr, persistedGrant.SessionId, accessTokenString, issuer, tokenHandler, key);
+            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, persistedGrant.Amr, persistedGrant.Acr, persistedGrant.SessionId, accessTokenString, issuer, tokenHandler, key);
 
             return new AccessTokenResponse
             {
@@ -136,7 +136,7 @@ internal class TokenService : ITokenService
         return tokenHandler.CreateToken(accessTokenDescriptor);
     }
 
-    private async Task<string> CreateIdentityToken(Client client, string subjectId, string? nonce, string scope, DateTimeOffset? authTime, string? amr, string? sessionId, string? accessToken, string issuer, JsonWebTokenHandler tokenHandler, SecurityKeyWithAlgorithm key)
+    private async Task<string> CreateIdentityToken(Client client, string subjectId, string? nonce, string scope, DateTimeOffset? authTime, string? amr, string? acr, string? sessionId, string? accessToken, string issuer, JsonWebTokenHandler tokenHandler, SecurityKeyWithAlgorithm key)
     {
         var identityTokenDescriptor = new SecurityTokenDescriptor
         {
@@ -183,6 +183,15 @@ internal class TokenService : ITokenService
         if (!string.IsNullOrWhiteSpace(amr))
         {
             identityTokenDescriptor.Claims.Add(StandardClaims.AuthenticationMethodsReferences, amr.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        }
+
+        // OIDC-008: acr (OIDC Core §2.5) — the Authentication Context Class
+        // reached by the last end-user authentication (e.g. "0" = password,
+        // "1" = password + 2FA), captured at login. Omitted when the session
+        // did not record one.
+        if (!string.IsNullOrEmpty(acr))
+        {
+            identityTokenDescriptor.Claims.Add(StandardClaims.AuthenticationContextClassReference, acr);
         }
 
         // OIDC-007: sid (OIDC Core §2.5, OIDC Session Management 1.0) — the
@@ -341,7 +350,9 @@ internal class TokenService : ITokenService
             // binds the ID token to it.
             // OIDC-007: the session identifier is carried on the refresh grant,
             // so the ID token keeps the same sid across the session.
-            var identityTokenString = await CreateIdentityToken(client, refreshTokenGrant.SubjectId, null, refreshTokenGrant.Scope, null, null, refreshTokenGrant.SessionId, accessTokenString, issuer, tokenHandler, key);
+            // OIDC-008: the refresh flow has no recorded authentication context
+            // class, so the ID token omits acr (consistent with auth_time/amr).
+            var identityTokenString = await CreateIdentityToken(client, refreshTokenGrant.SubjectId, null, refreshTokenGrant.Scope, null, null, null, refreshTokenGrant.SessionId, accessTokenString, issuer, tokenHandler, key);
 
             return new AccessTokenResponse
             {

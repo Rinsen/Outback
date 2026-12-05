@@ -24,6 +24,15 @@ namespace Rinsen.Outback.Controllers;
 [Route("oauth")]
 public class OAuthController : Controller
 {
+    /// <summary>
+    /// OIDC-008: the query-string marker carried on the login return URL when a
+    /// higher ACR was requested. Its presence means we already sent the End-User
+    /// to the login screen once for this ACR requirement, so a second unmet
+    /// attempt errors out instead of re-challenging forever (an infinite
+    /// reauthentication loop).
+    /// </summary>
+    private const string AcrReauthMarker = "acr_reauth";
+
     private readonly IClientService _clientService;
     private readonly IEnumerable<IGrantTypeHandler> _grantTypeHandlers;
     private readonly ILogger<OAuthController> _logger;
@@ -129,6 +138,17 @@ public class OAuthController : Controller
                 return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequest });
             }
 
+            // OIDC-008: validate acr_values (OIDC Core §3.1.2.1) — every value
+            // must be a known ACR level; an unknown value is an invalid request.
+            if (!AcrValues.AllKnown(model.AcrValues))
+            {
+                _logger.LogWarning("Unsupported acr_values {AcrValues} for client {ClientId}", model.AcrValues, client.ClientId);
+
+                return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequest });
+            }
+
+            var requestedAcrLevel = AcrValues.RequestedLevel(model.AcrValues);
+
             var none = prompts.Contains("none");
             var user = User;
 
@@ -145,7 +165,10 @@ public class OAuthController : Controller
                 }
 
                 // No session: send the End-User to the login screen and back here.
-                return await RedirectToLoginAsync(model);
+                // OIDC-008: when a higher ACR is requested, mark the return URL so
+                // a login that still cannot reach the level errors out instead of
+                // looping back to the login screen forever.
+                return await RedirectToLoginAsync(model, acrReauth: requestedAcrLevel > 0);
             }
 
             // The End-User is authenticated, so `user` is non-null from here on.
@@ -167,6 +190,37 @@ public class OAuthController : Controller
                 await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
 
                 return await RedirectToLoginAsync(model);
+            }
+
+            // OIDC-008: acr_values (OIDC Core §3.1.2.1) — the session's achieved
+            // ACR (the acr claim captured at login) must meet the requested level.
+            if (requestedAcrLevel > 0 && !AcrValues.Meets(user.FindFirstValue(StandardClaims.AuthenticationContextClassReference), model.AcrValues))
+            {
+                if (none)
+                {
+                    // prompt=none MUST NOT display any user-interface page, so a
+                    // session that does not meet the requested ACR cannot be
+                    // reauthenticated silently.
+                    return Redirect(BuildErrorRedirectUri(model, PromptNoneError(model)));
+                }
+
+                if (Request.Query.ContainsKey(AcrReauthMarker))
+                {
+                    // We already sent the End-User to the login screen once for
+                    // this ACR requirement and the level still cannot be reached
+                    // (e.g. the account has no 2FA). Error out instead of
+                    // re-challenging forever.
+                    _logger.LogWarning("Requested ACR {AcrValues} could not be met for client {ClientId}", model.AcrValues, client.ClientId);
+
+                    return Redirect(BuildErrorRedirectUri(model, ErrorResponses.InteractionRequired));
+                }
+
+                // The session does not meet the requested ACR: end it and send the
+                // End-User to the login screen, marking the return URL so a second
+                // unmet attempt errors out instead of looping.
+                await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+
+                return await RedirectToLoginAsync(model, acrReauth: true);
             }
 
             if (none)
@@ -426,7 +480,12 @@ public class OAuthController : Controller
     /// they still apply after reauthentication (e.g. <c>prompt=login consent</c>
     /// returns with <c>prompt=consent</c>).
     /// </remarks>
-    private async Task<IActionResult> RedirectToLoginAsync(AuthorizeModel model)
+    /// <param name="acrReauth">
+    /// When true (OIDC-008), the <c>acr_reauth</c> marker is added to the
+    /// return URL so that a login that still cannot reach the requested ACR
+    /// errors out instead of looping back to the login screen forever.
+    /// </param>
+    private async Task<IActionResult> RedirectToLoginAsync(AuthorizeModel model, bool acrReauth = false)
     {
         var query = QueryHelpers.ParseQuery(Request.QueryString.Value);
 
@@ -445,6 +504,11 @@ public class OAuthController : Controller
             {
                 query["prompt"] = string.Join(' ', kept);
             }
+        }
+
+        if (acrReauth)
+        {
+            query[AcrReauthMarker] = "1";
         }
 
         // Build the return URL as a plain string: appending to a PathString

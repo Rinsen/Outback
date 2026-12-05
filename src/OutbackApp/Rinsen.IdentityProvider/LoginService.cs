@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using OtpNet;
 using Rinsen.IdentityProvider.Exceptions;
 using Rinsen.IdentityProvider.LocalAccounts;
+using Rinsen.Outback;
 using Rinsen.Outback.Claims;
 using System;
 using System.Collections.Generic;
@@ -277,6 +278,15 @@ public class LoginService : ILoginService
         {
             claims.Add(new Claim(StandardClaims.AuthenticationMethodsReferences, method, ClaimValueTypes.String, RinsenIdentityConstants.RinsenIdentityProvider));
         }
+
+        // OIDC-008: the Authentication Context Class reached by this end-user
+        // authentication (OIDC Core §2.5). Level 1 (password + 2FA) when an OTP
+        // method was used, otherwise level 0 (password only). Carried on the
+        // session so the authorize endpoint can enforce acr_values and the ID
+        // token can carry acr.
+        var acr = authenticationMethods.Contains("otp") ? AcrValues.Level1 : AcrValues.Level0;
+
+        claims.Add(new Claim(StandardClaims.AuthenticationContextClassReference, acr, ClaimValueTypes.String, RinsenIdentityConstants.RinsenIdentityProvider));
 
         var identityAttributes = await _identityAttributeStorage.GetIdentityAttributesAsync(identity.IdentityId);
 

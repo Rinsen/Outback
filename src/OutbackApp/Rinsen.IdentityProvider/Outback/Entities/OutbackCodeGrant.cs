@@ -45,5 +45,10 @@ public class OutbackCodeGrant : ICreatedTimestamp
     // the lifetime of the session. Nullable: pre-existing rows have no value.
     public string? SessionId { get; set; }
 
+    // OIDC-008: Authentication Context Class reached by the last end-user
+    // authentication (e.g. "0" = password, "1" = password + 2FA), captured at
+    // login. Nullable: pre-existing rows have no value.
+    public string? Acr { get; set; }
+
     public virtual OutbackClient? Client { get; set; }
 }

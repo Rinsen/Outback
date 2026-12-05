@@ -215,7 +215,8 @@ namespace Rinsen.Outback.Grants
                 Created = DateTimeOffset.UtcNow,
                 AuthTime = GetAuthTime(user),
                 Amr = GetAmr(user),
-                SessionId = GetSessionId(user)
+                SessionId = GetSessionId(user),
+                Acr = GetAcr(user)
             };
 
             SetSubjectId(user, grant);
@@ -265,6 +266,19 @@ namespace Rinsen.Outback.Grants
             var sessionId = user.FindFirstValue("sid");
 
             return sessionId ?? string.Empty;
+        }
+
+        /// <summary>
+        /// OIDC-008: reads the <c>acr</c> claim (the Authentication Context
+        /// Class reached by the last end-user authentication, captured at login)
+        /// from the user principal. Returns empty when the claim is missing, in
+        /// which case the ID token omits <c>acr</c>.
+        /// </summary>
+        private static string GetAcr(ClaimsPrincipal user)
+        {
+            var acr = user.FindFirstValue("acr");
+
+            return acr ?? string.Empty;
         }
     }
 }

@@ -50,4 +50,12 @@ public class AuthorizationCodeGrant
     /// Empty when the session did not record one.
     /// </summary>
     public string SessionId { get; set; } = string.Empty;
+
+    /// <summary>
+    /// OIDC-008: the Authentication Context Class reached by the last end-user
+    /// authentication (the <c>acr</c> claim), captured at login (e.g. "0" =
+    /// password, "1" = password + 2FA). Carried to the ID token's <c>acr</c>
+    /// claim (OIDC Core §2.5). Empty when the session did not record one.
+    /// </summary>
+    public string Acr { get; set; } = string.Empty;
 }

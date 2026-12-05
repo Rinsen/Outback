@@ -90,4 +90,19 @@ public class AuthorizeModel
     /// </remarks>
     [FromQuery(Name = "max_age")]
     public int? MaxAge { get; set; }
+
+    /// <summary>
+    /// Gets or sets the Authentication Context Class References (OIDC Core §3.1.2.1):
+    /// a space-delimited list of ACR levels the client wants the authentication to
+    /// satisfy (e.g. <c>0</c> = password, <c>1</c> = password + 2FA).
+    /// </summary>
+    /// <remarks>
+    /// When supplied, the Authorization Server MUST authenticate at (or force
+    /// reauthentication to reach) the requested level, and MUST return an error
+    /// when the level cannot be met. Unknown values are an
+    /// <c>invalid_request</c>. The achieved level is reported in the ID token's
+    /// <c>acr</c> claim (OIDC Core §2.5).
+    /// </remarks>
+    [FromQuery(Name = "acr_values")]
+    public string AcrValues { get; set; } = string.Empty;
 }
