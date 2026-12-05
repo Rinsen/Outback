@@ -147,6 +147,16 @@ public class OAuthController : Controller
                 return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequest });
             }
 
+            // OIDC-009: validate the claims parameter (OIDC Core §5.5) — it must
+            // be a JSON object of claim names; a URI (a remote claims document)
+            // or malformed JSON is an invalid request.
+            if (!ClaimsRequest.Parse(model.Claims).IsValid)
+            {
+                _logger.LogWarning("Invalid claims parameter for client {ClientId}", client.ClientId);
+
+                return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequest });
+            }
+
             var requestedAcrLevel = AcrValues.RequestedLevel(model.AcrValues);
 
             var none = prompts.Contains("none");

@@ -50,5 +50,10 @@ public class OutbackCodeGrant : ICreatedTimestamp
     // login. Nullable: pre-existing rows have no value.
     public string? Acr { get; set; }
 
+    // OIDC-009: the raw claims parameter (OIDC Core §5.5) requested in the
+    // authorization request — a JSON object of claim names, each possibly
+    // marked essential. Nullable: pre-existing rows have no value.
+    public string? Claims { get; set; }
+
     public virtual OutbackClient? Client { get; set; }
 }

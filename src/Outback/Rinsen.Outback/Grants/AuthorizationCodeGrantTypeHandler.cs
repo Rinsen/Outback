@@ -89,15 +89,27 @@ namespace Rinsen.Outback.Grants
             }
 
             AccessTokenResponse accessTokenResponse;
-            if (client.IssueRefreshToken)
+            try
             {
-                var refreshToken = await _refreshTokenGrantTypeHandler.CreateNewRefreshTokenAsync(client, persistedGrant.Scope, persistedGrant.SubjectId, persistedGrant.FamilyId, persistedGrant.SessionId);
+                if (client.IssueRefreshToken)
+                {
+                    var refreshToken = await _refreshTokenGrantTypeHandler.CreateNewRefreshTokenAsync(client, persistedGrant.Scope, persistedGrant.SubjectId, persistedGrant.FamilyId, persistedGrant.SessionId);
 
-                accessTokenResponse = await _tokenFactory.CreateTokenResponseAsync(client, persistedGrant, refreshToken, issuer);
+                    accessTokenResponse = await _tokenFactory.CreateTokenResponseAsync(client, persistedGrant, refreshToken, issuer);
+                }
+                else
+                {
+                    accessTokenResponse = await _tokenFactory.CreateTokenResponseAsync(client, persistedGrant, issuer);
+                }
             }
-            else
+            catch (EssentialClaimNotSatisfiedException e)
             {
-                accessTokenResponse = await _tokenFactory.CreateTokenResponseAsync(client, persistedGrant, issuer);
+                // OIDC-009: an essential claim (OIDC Core §5.5) could not be
+                // satisfied for the granted scopes — the token endpoint returns
+                // an invalid_request.
+                _logger.LogWarning("Essential claim {ClaimName} could not be satisfied for client {ClientId}", e.ClaimName, client.ClientId);
+
+                return new TokenResponse { ErrorResponse = new ErrorResponse { Error = ErrorResponses.InvalidRequest } };
             }
 
             return new TokenResponse { AccessTokenResponse = accessTokenResponse };
@@ -216,7 +228,12 @@ namespace Rinsen.Outback.Grants
                 AuthTime = GetAuthTime(user),
                 Amr = GetAmr(user),
                 SessionId = GetSessionId(user),
-                Acr = GetAcr(user)
+                Acr = GetAcr(user),
+                // OIDC-009: the claims parameter is validated in the controller
+                // (a JSON object of claim names); it is carried on the grant so
+                // the token endpoint can filter the ID token's claims and enforce
+                // essential claims.
+                Claims = model.Claims
             };
 
             SetSubjectId(user, grant);

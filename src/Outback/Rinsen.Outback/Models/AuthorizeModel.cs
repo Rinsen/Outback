@@ -105,4 +105,18 @@ public class AuthorizeModel
     /// </remarks>
     [FromQuery(Name = "acr_values")]
     public string AcrValues { get; set; } = string.Empty;
+
+    /// <summary>
+    /// Gets or sets the Claims parameter (OIDC Core §5.5): a JSON object whose
+    /// keys are the claims the client wants in the ID token. Each value may carry
+    /// an <c>essential</c> flag marking the claim as required.
+    /// </summary>
+    /// <remarks>
+    /// Requested claims are included in the ID token when they are available for
+    /// the granted scopes; an <c>essential</c> claim that cannot be satisfied is
+    /// an <c>invalid_request</c>. A URI value (a remote claims document) is not
+    /// supported and is rejected.
+    /// </remarks>
+    [FromQuery(Name = "claims")]
+    public string Claims { get; set; } = string.Empty;
 }

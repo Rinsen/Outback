@@ -58,4 +58,13 @@ public class AuthorizationCodeGrant
     /// claim (OIDC Core §2.5). Empty when the session did not record one.
     /// </summary>
     public string Acr { get; set; } = string.Empty;
+
+    /// <summary>
+    /// OIDC-009: the raw <c>claims</c> parameter (OIDC Core §5.5) requested in
+    /// the authorization request — a JSON object whose keys are the claims the
+    /// client wants in the ID token, each possibly marked <c>essential</c>.
+    /// Used to filter the ID token's user-info claims and to enforce
+    /// <c>essential</c> claims. Empty when no claims were requested.
+    /// </summary>
+    public string Claims { get; set; } = string.Empty;
 }

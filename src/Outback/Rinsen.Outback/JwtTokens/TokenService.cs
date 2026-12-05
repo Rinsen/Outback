@@ -45,7 +45,7 @@ internal class TokenService : ITokenService
 
         if (client.IssueRefreshToken && client.IssueIdentityToken)
         {
-            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, persistedGrant.Amr, persistedGrant.Acr, persistedGrant.SessionId, accessTokenString, issuer, tokenHandler, key);
+            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, persistedGrant.Amr, persistedGrant.Acr, persistedGrant.SessionId, persistedGrant.Claims, accessTokenString, issuer, tokenHandler, key);
 
             if (string.IsNullOrEmpty(refreshToken))
             {
@@ -63,7 +63,7 @@ internal class TokenService : ITokenService
         }
         else if (client.IssueIdentityToken)
         {
-            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, persistedGrant.Amr, persistedGrant.Acr, persistedGrant.SessionId, accessTokenString, issuer, tokenHandler, key);
+            var identityTokenString = await CreateIdentityToken(client, persistedGrant.SubjectId, persistedGrant.Nonce, persistedGrant.Scope, persistedGrant.AuthTime, persistedGrant.Amr, persistedGrant.Acr, persistedGrant.SessionId, persistedGrant.Claims, accessTokenString, issuer, tokenHandler, key);
 
             return new AccessTokenResponse
             {
@@ -136,8 +136,13 @@ internal class TokenService : ITokenService
         return tokenHandler.CreateToken(accessTokenDescriptor);
     }
 
-    private async Task<string> CreateIdentityToken(Client client, string subjectId, string? nonce, string scope, DateTimeOffset? authTime, string? amr, string? acr, string? sessionId, string? accessToken, string issuer, JsonWebTokenHandler tokenHandler, SecurityKeyWithAlgorithm key)
+    private async Task<string> CreateIdentityToken(Client client, string subjectId, string? nonce, string scope, DateTimeOffset? authTime, string? amr, string? acr, string? sessionId, string? claims, string? accessToken, string issuer, JsonWebTokenHandler tokenHandler, SecurityKeyWithAlgorithm key)
     {
+        // OIDC-009: parse the claims request (OIDC Core §5.5). An empty or
+        // missing parameter means no claims were requested, so the ID token
+        // includes all available user-info claims (current behavior).
+        var claimsRequest = ClaimsRequest.Parse(claims);
+
         var identityTokenDescriptor = new SecurityTokenDescriptor
         {
             Subject = null,
@@ -205,9 +210,15 @@ internal class TokenService : ITokenService
         if (client.AddUserInfoClaimsInIdentityToken)
         {
             var scopes = scope.Split(' ');
-            var claims = await _userInfoAccessor.GetUserInfoClaims(subjectId, scopes);
+            var userInfoClaims = await _userInfoAccessor.GetUserInfoClaims(subjectId, scopes);
 
-            foreach (var claim in claims)
+            // OIDC-009: when a claims request is present (OIDC Core §5.5), only
+            // the requested user-info claims are included in the ID token.
+            // Without a claims request, all available claims are included
+            // (current behavior).
+            var requestedClaims = claimsRequest.IsEmpty ? null : claimsRequest.Claims;
+
+            foreach (var claim in userInfoClaims)
             {
                 switch (claim.Key)
                 {
@@ -226,8 +237,40 @@ internal class TokenService : ITokenService
                         // Ignore OpenId standard claims
                         break;
                     default:
+                        if (requestedClaims is not null && !requestedClaims.ContainsKey(claim.Key))
+                        {
+                            // Not requested in the claims parameter — skip it.
+                            continue;
+                        }
+
                         identityTokenDescriptor.Claims.Add(claim.Key, claim.Value);
                         break;
+                }
+            }
+        }
+
+        // OIDC-009: essential claims (OIDC Core §5.5) — a claim marked
+        // essential MUST be present in the ID token. When it cannot be
+        // satisfied (e.g. it is not available for the granted scopes), throw so
+        // the token endpoint can return an invalid_request.
+        if (!claimsRequest.IsEmpty)
+        {
+            // The claims that will be present in the ID token: the ones added
+            // to the descriptor above, plus the JWT-standard claims the token
+            // handler always adds (sub is already in the descriptor).
+            var presentClaims = new HashSet<string>(identityTokenDescriptor.Claims.Keys, StringComparer.Ordinal)
+            {
+                StandardClaims.Issuer,
+                StandardClaims.Audience,
+                StandardClaims.Expiration,
+                StandardClaims.IssuedAt,
+            };
+
+            foreach (var claimName in claimsRequest.Claims.Keys)
+            {
+                if (claimsRequest.IsEssential(claimName) && !presentClaims.Contains(claimName))
+                {
+                    throw new EssentialClaimNotSatisfiedException(claimName);
                 }
             }
         }
@@ -352,7 +395,10 @@ internal class TokenService : ITokenService
             // so the ID token keeps the same sid across the session.
             // OIDC-008: the refresh flow has no recorded authentication context
             // class, so the ID token omits acr (consistent with auth_time/amr).
-            var identityTokenString = await CreateIdentityToken(client, refreshTokenGrant.SubjectId, null, refreshTokenGrant.Scope, null, null, null, refreshTokenGrant.SessionId, accessTokenString, issuer, tokenHandler, key);
+            // OIDC-009: the refresh flow has no claims request (it is bound to
+            // the authorization request), so the ID token includes all
+            // available user-info claims (consistent with auth_time/amr/acr).
+            var identityTokenString = await CreateIdentityToken(client, refreshTokenGrant.SubjectId, null, refreshTokenGrant.Scope, null, null, null, refreshTokenGrant.SessionId, null, accessTokenString, issuer, tokenHandler, key);
 
             return new AccessTokenResponse
             {
