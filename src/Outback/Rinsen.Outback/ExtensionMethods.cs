@@ -1,4 +1,6 @@
 ﻿using System;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Rinsen.Outback;
 using Rinsen.Outback.Clients;
 using Rinsen.Outback.Configuration;
 using Rinsen.Outback.Grants;
@@ -42,6 +44,13 @@ public static class ExtensionMethods
         services.AddSingleton<RandomStringGenerator>();
         services.AddScoped<IClientService, ClientService>();
         services.AddScoped<ITokenService, TokenService>();
+
+        // OIDC-011: default back-channel logout notifier. A host that uses the
+        // identity provider (AddRinsenIdentity) registers a concrete
+        // implementation before this runs, so TryAdd keeps that one; hosts that
+        // only use the protocol library get a no-op so the controllers still
+        // resolve.
+        services.TryAddScoped<IBackchannelLogoutNotifier, NoOpBackchannelLogoutNotifier>();
 
         services.AddScoped<IRefreshTokenGrantTypeHandler, RefreshTokenGrantTypeHandler>();
 

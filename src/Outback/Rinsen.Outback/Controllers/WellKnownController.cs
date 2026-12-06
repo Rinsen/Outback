@@ -55,6 +55,12 @@ public class WellKnownController : ControllerBase
             UserInfoEndpoint = $"{baseUrl}/oauth/userinfo",
             EndSessionEndpoint = $"{baseUrl}/oauth/logout",
             FrontchannelLogoutSupported = true,
+            // OIDC-011: back-channel logout (OIDC Back-Channel Logout 1.0). The
+            // OpenID Provider sends a signed logout_token to each client's
+            // backchannel_logout_uri when a session ends; backchannel_logout_session_supported
+            // is true because the logout_token carries the sid claim.
+            BackchannelLogoutSupported = true,
+            BackchannelLogoutSessionSupported = true,
             CodeChallengeMethodsSupported = ["S256"],
             PromptValuesSupported = ["none", "login", "consent", "select_account"],
             ResponseTypesSupported = ["code"],

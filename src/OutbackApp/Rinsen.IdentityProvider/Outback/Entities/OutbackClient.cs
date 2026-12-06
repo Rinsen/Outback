@@ -69,6 +69,8 @@ public class OutbackClient : ICreatedAndUpdatedTimestamp, ISoftDelete
 
     public List<OutbackClientPostLogoutRedirectUri> PostLogoutRedirectUris { get; set; } = new List<OutbackClientPostLogoutRedirectUri>();
 
+    public List<OutbackClientBackchannelLogoutUri> BackchannelLogoutUris { get; set; } = new List<OutbackClientBackchannelLogoutUri>();
+
     public List<OutbackClientAllowedCorsOrigin> AllowedCorsOrigins { get; set; } = new List<OutbackClientAllowedCorsOrigin>();
 
     [JsonIgnore]

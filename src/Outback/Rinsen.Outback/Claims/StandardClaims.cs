@@ -264,4 +264,14 @@ public class StandardClaims
     /// </summary>
     public const string AuthorizedParty = "azp";
 
+    /// <summary>
+    /// The events that triggered the token. A JSON object whose keys are event
+    /// URIs and whose values are objects carrying event-specific information.
+    /// Used by the Back-Channel Logout protocol to signal the
+    /// <c>http://schemas.openid.net/event/backchannel-logout</c> event.
+    /// JSON object
+    /// OpenID Connect Back-Channel Logout 1.0
+    /// </summary>
+    public const string Events = "events";
+
 }

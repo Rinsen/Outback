@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Primitives;
 using Rinsen.Outback.Accessors;
@@ -431,6 +432,13 @@ public class OAuthController : Controller
             }
         }
 
+        // OIDC-011: back-channel logout (OIDC Back-Channel Logout 1.0). Before
+        // the session is ended, notify the Relying Parties (clients with a
+        // backchannel_logout_uri) that the End-User's session is ending, so they
+        // can tear down their own sessions. The sid/sub are read from the
+        // authenticated principal before the cookie is removed.
+        await NotifyBackchannelLogoutAsync();
+
         // End the session: removes the authentication cookie and, when a session
         // store is configured (SqlTicketStore), the server-side ticket.
         await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
@@ -448,6 +456,48 @@ public class OAuthController : Controller
         }
 
         return Content("You have been signed out.", "text/plain");
+    }
+
+    /// <summary>
+    /// OIDC-011: resolves the back-channel logout notifier (if registered) and
+    /// asks it to notify the Relying Parties that the End-User's session is
+    /// ending. Resolved from the request services so the controller does not
+    /// take a hard dependency on it (hosts without the identity provider use the
+    /// no-op default). Any failure is logged and never prevents the logout.
+    /// </summary>
+    private async Task NotifyBackchannelLogoutAsync()
+    {
+        var notifier = HttpContext.RequestServices.GetService<IBackchannelLogoutNotifier>();
+
+        if (notifier is null)
+        {
+            return;
+        }
+
+        var user = HttpContext.User;
+
+        if (user is null || user.Identity is null || !user.Identity.IsAuthenticated)
+        {
+            return;
+        }
+
+        var subjectId = user.FindFirstValue(StandardClaims.Subject);
+
+        if (string.IsNullOrEmpty(subjectId))
+        {
+            return;
+        }
+
+        var sessionId = user.FindFirstValue(StandardClaims.SessionId);
+
+        try
+        {
+            await notifier.NotifySessionEndedAsync(subjectId, sessionId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Back-channel logout notification for subject {SubjectId} failed", subjectId);
+        }
     }
 
     /// <summary>

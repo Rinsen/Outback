@@ -81,6 +81,20 @@ namespace Rinsen.Outback.Tests
         }
 
         [Fact]
+        public async Task BackchannelLogout_IsAdvertised()
+        {
+            var client = await CreateClientAsync();
+
+            var openIdConfigurationModel = await client.GetOpenIdConfiguration();
+
+            // OIDC-011: back-channel logout (OIDC Back-Channel Logout 1.0) must be
+            // advertised, and the session must be supported because the logout_token
+            // carries the sid claim.
+            Assert.True(openIdConfigurationModel.BackchannelLogoutSupported);
+            Assert.True(openIdConfigurationModel.BackchannelLogoutSessionSupported);
+        }
+
+        [Fact]
         public async Task RevocationEndpoint_IsAdvertised()
         {
             var client = await CreateClientAsync();

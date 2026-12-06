@@ -27,6 +27,7 @@ public class ClientService
             .Include(m => m.ClientFamily)
             .Include(m => m.LoginRedirectUris)
             .Include(m => m.PostLogoutRedirectUris)
+            .Include(m => m.BackchannelLogoutUris)
             .Include(m => m.Scopes).ThenInclude(m => m.Scope).ThenInclude(m => m.ScopeClaims)
             .Include(m => m.Secrets)
             .Include(m => m.SupportedGrantTypes)
@@ -48,6 +49,7 @@ public class ClientService
             .Include(m => m.ClientFamily)
             .Include(m => m.LoginRedirectUris)
             .Include(m => m.PostLogoutRedirectUris)
+            .Include(m => m.BackchannelLogoutUris)
             .Include(m => m.Scopes).ThenInclude(m => m.Scope).ThenInclude(m => m.ScopeClaims)
             .Include(m => m.Secrets)
             .Include(m => m.SupportedGrantTypes)
@@ -107,6 +109,7 @@ public class ClientService
         UpdateClientClaims(client, updatedClient);
         UpdateLoginRedirectUris(client, updatedClient);
         UpdatePostLogoutRedirectUris(client, updatedClient);
+        UpdateBackchannelLogoutUris(client, updatedClient);
         await UpdateScopesAsync(client, updatedClient);
         UpdateSecrets(client, updatedClient);
         UpdateSupportedGrantTypes(client, updatedClient);
@@ -290,6 +293,51 @@ public class ClientService
         if (existingPostLogoutRedirectUrisToDelete.Any())
         {
             _outbackDbContext.ClientPostLogoutRedirectUris.RemoveRange(existingPostLogoutRedirectUrisToDelete);
+        }
+    }
+
+    private void UpdateBackchannelLogoutUris(OutbackClient client, OutbackClient updatedClient)
+    {
+        var existingBackchannelLogoutUris = new List<OutbackClientBackchannelLogoutUri>();
+
+        foreach (var backchannelLogoutUri in updatedClient.BackchannelLogoutUris.Where(m => !string.IsNullOrEmpty(m.BackchannelLogoutUri)))
+        {
+            var existingBackchannelLogoutUri = client.BackchannelLogoutUris.SingleOrDefault(m => m.BackchannelLogoutUri == backchannelLogoutUri.BackchannelLogoutUri);
+
+            if (existingBackchannelLogoutUri == default)
+            {
+                var newBackchannelLogoutUri = new OutbackClientBackchannelLogoutUri
+                {
+                    Description = backchannelLogoutUri.Description,
+                    BackchannelLogoutUri = backchannelLogoutUri.BackchannelLogoutUri
+                };
+
+                client.BackchannelLogoutUris.Add(newBackchannelLogoutUri);
+                existingBackchannelLogoutUris.Add(newBackchannelLogoutUri);
+            }
+            else
+            {
+                if (existingBackchannelLogoutUri.Deleted != null)
+                {
+                    existingBackchannelLogoutUri.Deleted = null;
+                }
+
+                if (existingBackchannelLogoutUri.Description != backchannelLogoutUri.Description ||
+                    existingBackchannelLogoutUri.BackchannelLogoutUri != backchannelLogoutUri.BackchannelLogoutUri)
+                {
+                    existingBackchannelLogoutUri.Description = backchannelLogoutUri.Description;
+                    existingBackchannelLogoutUri.BackchannelLogoutUri = backchannelLogoutUri.BackchannelLogoutUri;
+                }
+
+                existingBackchannelLogoutUris.Add(existingBackchannelLogoutUri);
+            }
+        }
+
+        var existingBackchannelLogoutUrisToDelete = client.BackchannelLogoutUris.Except(existingBackchannelLogoutUris).ToList();
+
+        if (existingBackchannelLogoutUrisToDelete.Any())
+        {
+            _outbackDbContext.ClientBackchannelLogoutUris.RemoveRange(existingBackchannelLogoutUrisToDelete);
         }
     }
 

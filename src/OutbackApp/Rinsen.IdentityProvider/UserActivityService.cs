@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Rinsen.IdentityProvider.Exceptions;
 using Rinsen.IdentityProvider.Outback.Entities;
+using Rinsen.Outback;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -34,16 +35,19 @@ public class UserActivityService : IUserActivityService
     private readonly ISessionStorage _sessionStorage;
     private readonly OutbackDbContext _outbackDbContext;
     private readonly ILogger<UserActivityService> _log;
+    private readonly IBackchannelLogoutNotifier? _backchannelLogoutNotifier;
 
     public UserActivityService(IIdentityStorage identityStorage,
         ISessionStorage sessionStorage,
         OutbackDbContext outbackDbContext,
-        ILogger<UserActivityService> log)
+        ILogger<UserActivityService> log,
+        IBackchannelLogoutNotifier? backchannelLogoutNotifier = null)
     {
         _identityStorage = identityStorage;
         _sessionStorage = sessionStorage;
         _outbackDbContext = outbackDbContext;
         _log = log;
+        _backchannelLogoutNotifier = backchannelLogoutNotifier;
     }
 
     // ---- Sessions ----
@@ -74,6 +78,10 @@ public class UserActivityService : IUserActivityService
 
         await _sessionStorage.DeleteAsync(sessionId);
 
+        // OIDC-011: the session is ending; notify the Relying Parties (clients
+        // with a backchannel_logout_uri) so they can tear down their own sessions.
+        await NotifyBackchannelLogoutAsync(identityId, sessionId);
+
         _log.LogInformation("Session {SessionId} revoked for user {IdentityId}", sessionId, identityId);
     }
 
@@ -86,6 +94,13 @@ public class UserActivityService : IUserActivityService
         foreach (var session in sessions)
         {
             await _sessionStorage.DeleteAsync(session.SessionId);
+        }
+
+        // OIDC-011: each session is ending; notify the Relying Parties (clients
+        // with a backchannel_logout_uri) so they can tear down their own sessions.
+        foreach (var session in sessions)
+        {
+            await NotifyBackchannelLogoutAsync(identityId, session.SessionId);
         }
 
         _log.LogInformation("All {Count} session(s) revoked for user {IdentityId}", sessions.Count, identityId);
@@ -310,6 +325,28 @@ public class UserActivityService : IUserActivityService
         await _outbackDbContext.SaveChangesAsync();
 
         _log.LogInformation("Persisted grant {GrantId} revoked for user {IdentityId}", grantId, identityId);
+    }
+
+    /// <summary>
+    /// OIDC-011: asks the back-channel logout notifier (if registered) to notify
+    /// the Relying Parties that the End-User's session is ending. Any failure is
+    /// logged and never prevents the revocation.
+    /// </summary>
+    private async Task NotifyBackchannelLogoutAsync(Guid identityId, string? sessionId)
+    {
+        if (_backchannelLogoutNotifier is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await _backchannelLogoutNotifier.NotifySessionEndedAsync(identityId.ToString(), sessionId);
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Back-channel logout notification for user {IdentityId} failed", identityId);
+        }
     }
 
     private async Task EnsureUserExistsAsync(Guid identityId)

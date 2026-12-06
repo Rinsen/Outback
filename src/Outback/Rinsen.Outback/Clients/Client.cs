@@ -87,6 +87,15 @@ public class Client
 
     public List<string> PostLogoutRedirectUris { get; set; } = new List<string>();
 
+    /// <summary>
+    /// OIDC-011: the back-channel logout URIs (OIDC Back-Channel Logout 1.0).
+    /// When the End-User's session ends, the OpenID Provider POSTs a signed
+    /// <c>logout_token</c> to each of these URIs so the Relying Party can tear
+    /// down its own session. Empty when the client does not support back-channel
+    /// logout.
+    /// </summary>
+    public List<string> BackchannelLogoutUris { get; set; } = new List<string>();
+
     public List<string> AllowedCorsOrigins { get; set; } = new List<string>();
 
 }

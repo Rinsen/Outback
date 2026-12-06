@@ -8,6 +8,7 @@ using System.Security.Claims;
 using System.Linq;
 using Microsoft.Data.SqlClient;
 using Rinsen.IdentityProvider.Outback;
+using Rinsen.Outback;
 using Rinsen.Outback.Claims;
 using Microsoft.Extensions.Hosting;
 using Microsoft.AspNetCore.Authorization;
@@ -58,6 +59,8 @@ public static class ExtensionMethods
         services.AddScoped<IUserInfoAccessor, UserInfoAccessor>();
         services.AddScoped<ITokenSigningAccessor, TokenSigningAccessor>();
         services.AddScoped<IWellKnownSigningAccessor, TokenSigningAccessor>();
+        services.AddScoped<IBackchannelLogoutNotifier, BackchannelLogoutNotifier>();
+        services.AddHttpClient();
         services.AddScoped<ClientService>();
         services.AddScoped<ScopeService>();
         services.AddScoped<DefaultInstaller>();

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Security.Claims;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -13,8 +14,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Primitives;
 using Rinsen.IdentityProvider.Outback;
 using Rinsen.IdentityProvider.Outback.Entities;
+using Rinsen.Outback;
 using Rinsen.Outback.Accessors;
 using Rinsen.Outback.Clients;
+using Rinsen.Outback.Claims;
 using Rinsen.Outback.Controllers;
 using Rinsen.Outback.Grants;
 using Rinsen.Outback.Models;
@@ -137,7 +140,52 @@ namespace Rinsen.Outback.Tests
             Assert.Contains(CookieAuthenticationDefaults.AuthenticationScheme, authService.SignOutSchemes);
         }
 
-        private static async Task<(OAuthController, FakeAuthenticationService, DbContextOptions<OutbackDbContext>)> CreateControllerAsync(string? postLogoutRedirectUri)
+        [Fact]
+        public async Task Logout_AuthenticatedUser_TriggersBackchannelLogoutNotifier()
+        {
+            // Arrange: a registered notifier and an authenticated user with sub and sid
+            var notifier = new CapturingBackchannelLogoutNotifier();
+            const string subjectId = "11111111-2222-3333-4444-555555555555";
+            const string sessionId = "a-session-id";
+            var (controller, authService, _) = await CreateControllerAsync(PostLogoutRedirectUri, notifier);
+
+            var user = new ClaimsPrincipal(new ClaimsIdentity(new[]
+            {
+                new Claim(StandardClaims.Subject, subjectId, ClaimValueTypes.String),
+                new Claim(StandardClaims.SessionId, sessionId, ClaimValueTypes.String),
+            }, CookieAuthenticationDefaults.AuthenticationScheme));
+            controller.ControllerContext.HttpContext.User = user;
+
+            // Act
+            var result = await controller.Logout(new LogoutModel());
+
+            // Assert: the session was still ended, and the notifier was called with the
+            // subject and session id read from the principal.
+            Assert.IsType<ContentResult>(result);
+            Assert.Contains(CookieAuthenticationDefaults.AuthenticationScheme, authService.SignOutSchemes);
+
+            var call = Assert.Single(notifier.Calls);
+            Assert.Equal(subjectId, call.SubjectId);
+            Assert.Equal(sessionId, call.SessionId);
+        }
+
+        [Fact]
+        public async Task Logout_NotAuthenticated_DoesNotTriggerBackchannelLogoutNotifier()
+        {
+            // Arrange: a registered notifier but no authenticated user
+            var notifier = new CapturingBackchannelLogoutNotifier();
+            var (controller, authService, _) = await CreateControllerAsync(PostLogoutRedirectUri, notifier);
+
+            // Act
+            var result = await controller.Logout(new LogoutModel());
+
+            // Assert: the session is ended, but the notifier is not called (no subject)
+            Assert.IsType<ContentResult>(result);
+            Assert.Contains(CookieAuthenticationDefaults.AuthenticationScheme, authService.SignOutSchemes);
+            Assert.Empty(notifier.Calls);
+        }
+
+        private static async Task<(OAuthController, FakeAuthenticationService, DbContextOptions<OutbackDbContext>)> CreateControllerAsync(string? postLogoutRedirectUri, IBackchannelLogoutNotifier? backchannelLogoutNotifier = null)
         {
             var options = new DbContextOptionsBuilder<OutbackDbContext>()
                 .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -185,6 +233,10 @@ namespace Rinsen.Outback.Tests
 
             var services = new ServiceCollection();
             services.AddSingleton<IAuthenticationService>(authService);
+            if (backchannelLogoutNotifier is not null)
+            {
+                services.AddSingleton(backchannelLogoutNotifier);
+            }
             var serviceProvider = services.BuildServiceProvider();
 
             var controller = new OAuthController(
@@ -242,6 +294,21 @@ namespace Rinsen.Outback.Tests
             public Task<Dictionary<string, string>> GetUserInfoClaims(string subjectId, IEnumerable<string> scopes)
             {
                 return Task.FromResult(new Dictionary<string, string>());
+            }
+        }
+
+        /// <summary>
+        /// Captures the <see cref="IBackchannelLogoutNotifier.NotifySessionEndedAsync"/>
+        /// calls so a test can assert the logout triggered a back-channel logout.
+        /// </summary>
+        private sealed class CapturingBackchannelLogoutNotifier : IBackchannelLogoutNotifier
+        {
+            public List<(string SubjectId, string? SessionId)> Calls { get; } = new();
+
+            public Task NotifySessionEndedAsync(string subjectId, string? sessionId, CancellationToken cancellationToken = default)
+            {
+                Calls.Add((subjectId, sessionId));
+                return Task.CompletedTask;
             }
         }
     }

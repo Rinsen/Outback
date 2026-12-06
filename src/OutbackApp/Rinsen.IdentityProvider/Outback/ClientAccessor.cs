@@ -38,6 +38,7 @@ public class ClientAccessor : IClientAccessor, IClientSecretRehasher
             .Include(m => m.ClientClaims)
             .Include(m => m.LoginRedirectUris)
             .Include(m => m.PostLogoutRedirectUris)
+            .Include(m => m.BackchannelLogoutUris)
             .Include(m => m.Secrets)
             .Include(m => m.SupportedGrantTypes)
             .Include(m => m.Scopes).ThenInclude(m => m.Scope).SingleOrDefaultAsync(x => x.ClientId == clientId && x.Active == true);
@@ -57,6 +58,7 @@ public class ClientAccessor : IClientAccessor, IClientSecretRehasher
             .Include(m => m.ClientClaims)
             .Include(m => m.LoginRedirectUris)
             .Include(m => m.PostLogoutRedirectUris)
+            .Include(m => m.BackchannelLogoutUris)
             .Include(m => m.Secrets)
             .Include(m => m.SupportedGrantTypes)
             .Include(m => m.Scopes).ThenInclude(m => m.Scope)
@@ -88,6 +90,7 @@ public class ClientAccessor : IClientAccessor, IClientSecretRehasher
             IssueRefreshToken = outbackClient.IssueRefreshToken,
             LoginRedirectUris = outbackClient.LoginRedirectUris.Where(m => m.Deleted == null).Select(m => m.LoginRedirectUri).ToList(),
             PostLogoutRedirectUris = outbackClient.PostLogoutRedirectUris.Where(m => m.Deleted == null).Select(m => m.PostLogoutRedirectUri).ToList(),
+            BackchannelLogoutUris = outbackClient.BackchannelLogoutUris.Where(m => m.Deleted == null).Select(m => m.BackchannelLogoutUri).ToList(),
             RefreshTokenLifetime = outbackClient.RefreshTokenLifetime,
             SaveConsent = outbackClient.SaveConsent,
             SavedConsentLifetime = outbackClient.SavedConsentLifetime,

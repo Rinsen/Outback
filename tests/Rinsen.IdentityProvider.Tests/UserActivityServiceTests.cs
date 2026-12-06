@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Rinsen.IdentityProvider.Exceptions;
 using Rinsen.IdentityProvider.Outback.Entities;
+using Rinsen.Outback;
 using Xunit;
 
 namespace Rinsen.IdentityProvider.Tests;
@@ -75,9 +77,28 @@ public class UserActivityServiceTests
         public Task UpdateAsync(Session session) => Task.CompletedTask;
     }
 
+    private sealed class CapturingBackchannelLogoutNotifier : IBackchannelLogoutNotifier
+    {
+        public List<(string SubjectId, string? SessionId)> Calls { get; } = new();
+
+        public Task NotifySessionEndedAsync(string subjectId, string? sessionId, CancellationToken cancellationToken = default)
+        {
+            Calls.Add((subjectId, sessionId));
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class ThrowingBackchannelLogoutNotifier : IBackchannelLogoutNotifier
+    {
+        public Task NotifySessionEndedAsync(string subjectId, string? sessionId, CancellationToken cancellationToken = default)
+        {
+            throw new InvalidOperationException("simulated back-channel logout failure");
+        }
+    }
+
     // ---- Helpers ----
 
-    private static (UserActivityService service, OutbackDbContext context, FakeIdentityStorage identities, FakeSessionStorage sessions) CreateService()
+    private static (UserActivityService service, OutbackDbContext context, FakeIdentityStorage identities, FakeSessionStorage sessions) CreateService(IBackchannelLogoutNotifier? notifier = null)
     {
         var options = new DbContextOptionsBuilder<OutbackDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -87,7 +108,7 @@ public class UserActivityServiceTests
         var identities = new FakeIdentityStorage();
         var sessions = new FakeSessionStorage();
 
-        var service = new UserActivityService(identities, sessions, context, NullLogger<UserActivityService>.Instance);
+        var service = new UserActivityService(identities, sessions, context, NullLogger<UserActivityService>.Instance, notifier);
 
         return (service, context, identities, sessions);
     }
@@ -224,6 +245,66 @@ public class UserActivityServiceTests
         var userId = Guid.NewGuid();
 
         await Assert.ThrowsAsync<UserNotFoundException>(() => service.GetActiveSessionsAsync(userId));
+    }
+
+    // ---- OIDC-011: back-channel logout on session revocation ----
+
+    [Fact]
+    public async Task RevokeSessionAsync_OwnedSession_TriggersBackchannelLogoutNotifier()
+    {
+        // Arrange
+        var notifier = new CapturingBackchannelLogoutNotifier();
+        var (service, _, identities, sessions) = CreateService(notifier);
+        var userId = Guid.NewGuid();
+
+        identities.Add(CreateIdentity(userId));
+        sessions.Sessions.Add(CreateSession("s1", userId));
+
+        // Act
+        await service.RevokeSessionAsync(userId, "s1");
+
+        // Assert: the notifier was called with the subject (the identity id) and the session id
+        var call = Assert.Single(notifier.Calls);
+        Assert.Equal(userId.ToString(), call.SubjectId);
+        Assert.Equal("s1", call.SessionId);
+    }
+
+    [Fact]
+    public async Task RevokeAllSessionsAsync_TriggersBackchannelLogoutNotifierPerSession()
+    {
+        // Arrange
+        var notifier = new CapturingBackchannelLogoutNotifier();
+        var (service, _, identities, sessions) = CreateService(notifier);
+        var userId = Guid.NewGuid();
+
+        identities.Add(CreateIdentity(userId));
+        sessions.Sessions.Add(CreateSession("a", userId));
+        sessions.Sessions.Add(CreateSession("b", userId));
+
+        // Act
+        await service.RevokeAllSessionsAsync(userId);
+
+        // Assert: one notification per revoked session, each carrying its own session id
+        Assert.Equal(2, notifier.Calls.Count);
+        var sessionIds = notifier.Calls.Select(m => m.SessionId).OrderBy(m => m, StringComparer.Ordinal).ToArray();
+        Assert.Equal(new[] { "a", "b" }, sessionIds);
+        Assert.All(notifier.Calls, m => Assert.Equal(userId.ToString(), m.SubjectId));
+    }
+
+    [Fact]
+    public async Task RevokeSessionAsync_NotifierThrows_RevocationStillSucceeds()
+    {
+        // Arrange: a notifier that throws (e.g. an outbound failure) must not break the revocation
+        var (service, _, identities, sessions) = CreateService(new ThrowingBackchannelLogoutNotifier());
+        var userId = Guid.NewGuid();
+
+        identities.Add(CreateIdentity(userId));
+        var session = CreateSession("s1", userId);
+        sessions.Sessions.Add(session);
+
+        // Act + Assert: the session is still revoked even though the notifier threw
+        await service.RevokeSessionAsync(userId, "s1");
+        Assert.NotNull(session.Deleted);
     }
 
     // ---- Grant listing tests ----

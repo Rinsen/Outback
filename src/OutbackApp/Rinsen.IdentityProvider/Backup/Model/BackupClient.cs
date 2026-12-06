@@ -70,6 +70,8 @@ namespace Rinsen.IdentityProvider.Backup.Model
 
         public List<BackupClientPostLogoutRedirectUri> PostLogoutRedirectUris { get; set; } = [];
 
+        public List<BackupClientBackchannelLogoutUri> BackchannelLogoutUris { get; set; } = [];
+
         public List<OutbackClientAllowedCorsOrigin> AllowedCorsOrigins { get; set; } = [];
 
         [JsonIgnore]
