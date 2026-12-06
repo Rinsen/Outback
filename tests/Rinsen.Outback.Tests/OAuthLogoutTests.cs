@@ -233,10 +233,6 @@ namespace Rinsen.Outback.Tests
 
             var services = new ServiceCollection();
             services.AddSingleton<IAuthenticationService>(authService);
-            if (backchannelLogoutNotifier is not null)
-            {
-                services.AddSingleton(backchannelLogoutNotifier);
-            }
             var serviceProvider = services.BuildServiceProvider();
 
             var controller = new OAuthController(
@@ -244,7 +240,8 @@ namespace Rinsen.Outback.Tests
                 new IGrantTypeHandler[0],
                 NullLogger<OAuthController>.Instance,
                 new FakeUserInfoAccessor(),
-                new FakeGrantAccessor(null))
+                new FakeGrantAccessor(null),
+                backchannelLogoutNotifier ?? new NoOpBackchannelLogoutNotifier())
             {
                 ControllerContext = new ControllerContext
                 {

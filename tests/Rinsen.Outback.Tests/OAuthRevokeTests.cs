@@ -220,7 +220,8 @@ namespace Rinsen.Outback.Tests
                 new IGrantTypeHandler[] { refreshHandler },
                 NullLogger<OAuthController>.Instance,
                 new FakeUserInfoAccessor(),
-                grantAccessor)
+                grantAccessor,
+                new NoOpBackchannelLogoutNotifier())
             {
                 ControllerContext = new ControllerContext
                 {

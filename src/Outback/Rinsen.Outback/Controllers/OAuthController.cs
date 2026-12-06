@@ -5,7 +5,6 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.WebUtilities;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Primitives;
 using Rinsen.Outback.Accessors;
@@ -39,19 +38,22 @@ public class OAuthController : Controller
     private readonly ILogger<OAuthController> _logger;
     private readonly IUserInfoAccessor _userInfoAccessor;
     private readonly IRefreshTokenGrantAccessor _refreshTokenGrantAccessor;
+    private readonly IBackchannelLogoutNotifier _backchannelLogoutNotifier;
 
     public OAuthController(
         IClientService clientService,
         IEnumerable<IGrantTypeHandler> grantTypeHandlers,
         ILogger<OAuthController> logger,
         IUserInfoAccessor userInfoAccessor,
-        IRefreshTokenGrantAccessor refreshTokenGrantAccessor)
+        IRefreshTokenGrantAccessor refreshTokenGrantAccessor,
+        IBackchannelLogoutNotifier backchannelLogoutNotifier)
     {
         _clientService = clientService;
         _grantTypeHandlers = grantTypeHandlers;
         _logger = logger;
         _userInfoAccessor = userInfoAccessor;
         _refreshTokenGrantAccessor = refreshTokenGrantAccessor;
+        _backchannelLogoutNotifier = backchannelLogoutNotifier;
     }
 
     /// <summary>
@@ -459,21 +461,14 @@ public class OAuthController : Controller
     }
 
     /// <summary>
-    /// OIDC-011: resolves the back-channel logout notifier (if registered) and
-    /// asks it to notify the Relying Parties that the End-User's session is
-    /// ending. Resolved from the request services so the controller does not
-    /// take a hard dependency on it (hosts without the identity provider use the
-    /// no-op default). Any failure is logged and never prevents the logout.
+    /// OIDC-011: asks the back-channel logout notifier to notify the Relying
+    /// Parties that the End-User's session is ending. The notifier is injected
+    /// (hosts without the identity provider use the no-op default registered by
+    /// <c>AddRinsenOutback</c>). Any failure is logged and never prevents the
+    /// logout.
     /// </summary>
     private async Task NotifyBackchannelLogoutAsync()
     {
-        var notifier = HttpContext.RequestServices.GetService<IBackchannelLogoutNotifier>();
-
-        if (notifier is null)
-        {
-            return;
-        }
-
         var user = HttpContext.User;
 
         if (user is null || user.Identity is null || !user.Identity.IsAuthenticated)
@@ -492,7 +487,7 @@ public class OAuthController : Controller
 
         try
         {
-            await notifier.NotifySessionEndedAsync(subjectId, sessionId);
+            await _backchannelLogoutNotifier.NotifySessionEndedAsync(subjectId, sessionId);
         }
         catch (Exception ex)
         {
