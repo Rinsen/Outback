@@ -18,6 +18,13 @@ namespace Rinsen.IdentityProvider.Backup.Model
         public bool ConsentRequired { get; set; } = false;
         public bool SaveConsent { get; set; } = false;
 
+        /// <summary>
+        /// STD-001: when true, the client must use Pushed Authorization Requests
+        /// (RFC 9126) instead of sending the authorization parameters in the
+        /// query string.
+        /// </summary>
+        public bool RequirePushedAuthorizationRequests { get; set; } = false;
+
         public bool AddUserInfoClaimsInIdentityToken { get; set; } = false;
 
         public bool IssueRefreshToken { get; set; } = false;
@@ -69,6 +76,8 @@ namespace Rinsen.IdentityProvider.Backup.Model
         public List<BackupClientLoginRedirectUri> LoginRedirectUris { get; set; } = [];
 
         public List<BackupClientPostLogoutRedirectUri> PostLogoutRedirectUris { get; set; } = [];
+
+        public List<BackupClientBackchannelLogoutUri> BackchannelLogoutUris { get; set; } = [];
 
         public List<OutbackClientAllowedCorsOrigin> AllowedCorsOrigins { get; set; } = [];
 

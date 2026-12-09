@@ -70,6 +70,71 @@ namespace Rinsen.Outback.Tests
         }
 
         [Fact]
+        public async Task EndSessionEndpoint_IsAdvertised()
+        {
+            var client = await CreateClientAsync();
+
+            var openIdConfigurationModel = await client.GetOpenIdConfiguration();
+
+            Assert.Equal("http://localhost/oauth/logout", openIdConfigurationModel.EndSessionEndpoint);
+            Assert.True(openIdConfigurationModel.FrontchannelLogoutSupported);
+        }
+
+        [Fact]
+        public async Task BackchannelLogout_IsAdvertised()
+        {
+            var client = await CreateClientAsync();
+
+            var openIdConfigurationModel = await client.GetOpenIdConfiguration();
+
+            // OIDC-011: back-channel logout (OIDC Back-Channel Logout 1.0) must be
+            // advertised, and the session must be supported because the logout_token
+            // carries the sid claim.
+            Assert.True(openIdConfigurationModel.BackchannelLogoutSupported);
+            Assert.True(openIdConfigurationModel.BackchannelLogoutSessionSupported);
+        }
+
+        [Fact]
+        public async Task RevocationEndpoint_IsAdvertised()
+        {
+            var client = await CreateClientAsync();
+
+            var openIdConfigurationModel = await client.GetOpenIdConfiguration();
+
+            // OIDC-010: the revocation endpoint (RFC 7009) and its auth methods
+            // must be advertised in the discovery document.
+            Assert.Equal("http://localhost/oauth/revoke", openIdConfigurationModel.RevocationEndpoint);
+            Assert.Contains("client_secret_basic", openIdConfigurationModel.RevocationEndpointAuthMethodsSupported);
+            Assert.Contains("client_secret_post", openIdConfigurationModel.RevocationEndpointAuthMethodsSupported);
+        }
+
+        [Fact]
+        public async Task PushedAuthorizationRequestEndpoint_IsAdvertised()
+        {
+            var client = await CreateClientAsync();
+
+            var openIdConfigurationModel = await client.GetOpenIdConfiguration();
+
+            // STD-001: the PAR endpoint (RFC 9126) is advertised. The server does
+            // not globally require PAR (per-client enforcement is a separate
+            // setting), so require_pushed_authorization_requests is false.
+            Assert.Equal("http://localhost/oauth/par", openIdConfigurationModel.PushedAuthorizationRequestEndpoint);
+            Assert.False(openIdConfigurationModel.RequirePushedAuthorizationRequests);
+        }
+
+        [Fact]
+        public async Task PromptValuesSupported_IsAdvertised()
+        {
+            var client = await CreateClientAsync();
+
+            var openIdConfigurationModel = await client.GetOpenIdConfiguration();
+
+            Assert.Equal(
+                new List<string> { "none", "login", "consent", "select_account" },
+                openIdConfigurationModel.PromptValuesSupported);
+        }
+
+        [Fact]
         public async Task ResponseTypesSupported_ContainsCode()
         {
             var client = await CreateClientAsync();

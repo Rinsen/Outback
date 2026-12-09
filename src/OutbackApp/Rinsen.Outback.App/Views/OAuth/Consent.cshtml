@@ -1,0 +1,50 @@
+@using Rinsen.Outback.Models
+@model ConsentModel
+@{
+    Layout = "_LayoutIdentity";
+}
+
+@using (Html.BeginForm("Consent", "OAuth", FormMethod.Post, htmlAttributes: new { @class = "form-signin" }))
+{
+    <h1 class="h3 mb-3 font-weight-normal">Access request</h1>
+    <p class="mb-3">
+        <strong>@Model.ClientId</strong> is requesting access to your account.
+    </p>
+
+    @Html.HiddenFor(m => m.ClientId)
+    @Html.HiddenFor(m => m.RedirectUri)
+    @Html.HiddenFor(m => m.Scope)
+    @Html.HiddenFor(m => m.State)
+    @Html.HiddenFor(m => m.CodeChallenge)
+    @Html.HiddenFor(m => m.CodeChallengeMethod)
+    @Html.HiddenFor(m => m.ResponseType)
+    @Html.HiddenFor(m => m.ResponseMode)
+    @Html.HiddenFor(m => m.Nonce)
+
+    <div class="form-group">
+        <label>Requested access</label>
+        @if (Model.Scopes.Count == 0)
+        {
+            <p>No specific scopes were requested.</p>
+        }
+        else
+        {
+            <ul>
+                @foreach (var scope in Model.Scopes)
+                {
+                    <li>
+                        <strong>@(string.IsNullOrEmpty(scope.DisplayName) ? scope.Name : scope.DisplayName)</strong>
+                        @if (!string.IsNullOrEmpty(scope.Description))
+                        {
+                            <span> — @scope.Description</span>
+                        }
+                    </li>
+                }
+            </ul>
+        }
+    </div>
+    <button type="submit" name="Authorize" value="true" class="btn btn-lg btn-primary w-100">Authorize</button>
+    <button type="submit" name="Authorize" value="false" class="btn btn-lg btn-danger w-100">Reject</button>
+    <p class="mt-5 mb-3 text-muted">&copy; 2019-@DateTime.Now.Year</p>
+    @Html.AntiForgeryToken()
+}

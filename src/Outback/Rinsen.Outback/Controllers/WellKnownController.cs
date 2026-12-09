@@ -49,9 +49,25 @@ public class WellKnownController : ControllerBase
             Issuer = baseUrl,
             JwksUri = $"{baseUrl}/.well-known/openid-configuration/jwks",
             AuthorizationEndpoint = $"{baseUrl}/oauth/authorize",
+            // STD-001: the Pushed Authorization Request endpoint (RFC 9126). PAR
+            // is always available; the server does not globally require it
+            // (per-client enforcement is a separate, per-client setting).
+            PushedAuthorizationRequestEndpoint = $"{baseUrl}/oauth/par",
+            RequirePushedAuthorizationRequests = false,
             TokenEndpoint = $"{baseUrl}/oauth/token",
+            // OIDC-010: the token revocation endpoint (RFC 7009).
+            RevocationEndpoint = $"{baseUrl}/oauth/revoke",
             UserInfoEndpoint = $"{baseUrl}/oauth/userinfo",
+            EndSessionEndpoint = $"{baseUrl}/oauth/logout",
+            FrontchannelLogoutSupported = true,
+            // OIDC-011: back-channel logout (OIDC Back-Channel Logout 1.0). The
+            // OpenID Provider sends a signed logout_token to each client's
+            // backchannel_logout_uri when a session ends; backchannel_logout_session_supported
+            // is true because the logout_token carries the sid claim.
+            BackchannelLogoutSupported = true,
+            BackchannelLogoutSessionSupported = true,
             CodeChallengeMethodsSupported = ["S256"],
+            PromptValuesSupported = ["none", "login", "consent", "select_account"],
             ResponseTypesSupported = ["code"],
             IdTokenSigningAlgValuesSupported = ["ES256"],
             SubjectTypesSupported = ["public"],
@@ -61,11 +77,13 @@ public class WellKnownController : ControllerBase
         if (await _outbackConfigurationAccessor.IsClientSecretBasicAuthenticationActiveAsync())
         {
             openIdConfiguration.TokenEndpointAuthMethodsSupported.Add("client_secret_basic");
+            openIdConfiguration.RevocationEndpointAuthMethodsSupported.Add("client_secret_basic");
         }
 
         if (await _outbackConfigurationAccessor.IsClientSecretPostAuthenticationActiveAsync())
         {
             openIdConfiguration.TokenEndpointAuthMethodsSupported.Add("client_secret_post");
+            openIdConfiguration.RevocationEndpointAuthMethodsSupported.Add("client_secret_post");
         }
 
         if (await _outbackConfigurationAccessor.IsCodeGrantActiveAsync())

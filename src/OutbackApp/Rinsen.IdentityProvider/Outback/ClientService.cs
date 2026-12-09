@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Rinsen.IdentityProvider.Outback.Entities;
+using Rinsen.Outback;
 using Rinsen.Outback.Clients;
 using Rinsen.Outback.Helpers;
 
@@ -27,6 +28,7 @@ public class ClientService
             .Include(m => m.ClientFamily)
             .Include(m => m.LoginRedirectUris)
             .Include(m => m.PostLogoutRedirectUris)
+            .Include(m => m.BackchannelLogoutUris)
             .Include(m => m.Scopes).ThenInclude(m => m.Scope).ThenInclude(m => m.ScopeClaims)
             .Include(m => m.Secrets)
             .Include(m => m.SupportedGrantTypes)
@@ -48,6 +50,7 @@ public class ClientService
             .Include(m => m.ClientFamily)
             .Include(m => m.LoginRedirectUris)
             .Include(m => m.PostLogoutRedirectUris)
+            .Include(m => m.BackchannelLogoutUris)
             .Include(m => m.Scopes).ThenInclude(m => m.Scope).ThenInclude(m => m.ScopeClaims)
             .Include(m => m.Secrets)
             .Include(m => m.SupportedGrantTypes)
@@ -107,6 +110,7 @@ public class ClientService
         UpdateClientClaims(client, updatedClient);
         UpdateLoginRedirectUris(client, updatedClient);
         UpdatePostLogoutRedirectUris(client, updatedClient);
+        UpdateBackchannelLogoutUris(client, updatedClient);
         await UpdateScopesAsync(client, updatedClient);
         UpdateSecrets(client, updatedClient);
         UpdateSupportedGrantTypes(client, updatedClient);
@@ -293,6 +297,60 @@ public class ClientService
         }
     }
 
+    private void UpdateBackchannelLogoutUris(OutbackClient client, OutbackClient updatedClient)
+    {
+        var existingBackchannelLogoutUris = new List<OutbackClientBackchannelLogoutUri>();
+
+        foreach (var backchannelLogoutUri in updatedClient.BackchannelLogoutUris.Where(m => !string.IsNullOrEmpty(m.BackchannelLogoutUri)))
+        {
+            // OIDC-011: validate the backchannel_logout_uri before it is
+            // persisted. The provider makes an outbound POST to this URI when a
+            // session ends, so an unvalidated value is a server-side request
+            // forgery (SSRF) surface.
+            if (!BackchannelLogoutUriValidator.TryValidate(backchannelLogoutUri.BackchannelLogoutUri, out var validationError))
+            {
+                throw new ArgumentException($"Invalid backchannel_logout_uri '{backchannelLogoutUri.BackchannelLogoutUri}': {validationError}", nameof(updatedClient));
+            }
+
+            var existingBackchannelLogoutUri = client.BackchannelLogoutUris.SingleOrDefault(m => m.BackchannelLogoutUri == backchannelLogoutUri.BackchannelLogoutUri);
+
+            if (existingBackchannelLogoutUri == default)
+            {
+                var newBackchannelLogoutUri = new OutbackClientBackchannelLogoutUri
+                {
+                    Description = backchannelLogoutUri.Description,
+                    BackchannelLogoutUri = backchannelLogoutUri.BackchannelLogoutUri
+                };
+
+                client.BackchannelLogoutUris.Add(newBackchannelLogoutUri);
+                existingBackchannelLogoutUris.Add(newBackchannelLogoutUri);
+            }
+            else
+            {
+                if (existingBackchannelLogoutUri.Deleted != null)
+                {
+                    existingBackchannelLogoutUri.Deleted = null;
+                }
+
+                if (existingBackchannelLogoutUri.Description != backchannelLogoutUri.Description ||
+                    existingBackchannelLogoutUri.BackchannelLogoutUri != backchannelLogoutUri.BackchannelLogoutUri)
+                {
+                    existingBackchannelLogoutUri.Description = backchannelLogoutUri.Description;
+                    existingBackchannelLogoutUri.BackchannelLogoutUri = backchannelLogoutUri.BackchannelLogoutUri;
+                }
+
+                existingBackchannelLogoutUris.Add(existingBackchannelLogoutUri);
+            }
+        }
+
+        var existingBackchannelLogoutUrisToDelete = client.BackchannelLogoutUris.Except(existingBackchannelLogoutUris).ToList();
+
+        if (existingBackchannelLogoutUrisToDelete.Any())
+        {
+            _outbackDbContext.ClientBackchannelLogoutUris.RemoveRange(existingBackchannelLogoutUrisToDelete);
+        }
+    }
+
     private async Task UpdateScopesAsync(OutbackClient client, OutbackClient updatedClient)
     {
         var existingScopes = new List<OutbackClientScope>();
@@ -447,6 +505,7 @@ public class ClientService
             || client.IdentityTokenLifetime != updatedClient.IdentityTokenLifetime
             || client.IssueRefreshToken != updatedClient.IssueRefreshToken
             || client.Name != updatedClient.Name
+            || client.RequirePushedAuthorizationRequests != updatedClient.RequirePushedAuthorizationRequests
             || client.SaveConsent != updatedClient.SaveConsent
             || client.SavedConsentLifetime != updatedClient.SavedConsentLifetime;
     }
@@ -464,6 +523,7 @@ public class ClientService
         client.IdentityTokenLifetime = updatedClient.IdentityTokenLifetime;
         client.IssueRefreshToken = updatedClient.IssueRefreshToken;
         client.Name = updatedClient.Name;
+        client.RequirePushedAuthorizationRequests = updatedClient.RequirePushedAuthorizationRequests;
         client.SaveConsent = updatedClient.SaveConsent;
         client.SavedConsentLifetime = updatedClient.SavedConsentLifetime;
     }

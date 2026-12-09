@@ -1,10 +1,12 @@
 ﻿using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using OtpNet;
 using Rinsen.IdentityProvider.Exceptions;
 using Rinsen.IdentityProvider.LocalAccounts;
+using Rinsen.Outback;
 using Rinsen.Outback.Claims;
 using System;
 using System.Collections.Generic;
@@ -138,7 +140,8 @@ public class LoginService : ILoginService
             return LoginResult.Failure();
         }
 
-        return await PrivateLogin(host, rememberMe, localAccount);
+        // OIDC-005: a password-only login used the "pwd" authentication method.
+        return await PrivateLogin(host, rememberMe, localAccount, new[] { "pwd" });
     }
 
     public async Task StartTotpFlow(string authSessionId)
@@ -198,7 +201,8 @@ public class LoginService : ILoginService
         {
             await _usedTotpLogStorage.CreateLog(new UsedTotpLog { IdentityId = localAccount.IdentityId, Code = keyCode, UsedTime = DateTimeOffset.Now });
             
-            var loginResult = await PrivateLogin(host, rememberMe, localAccount);
+            // OIDC-005: a TOTP login used both "pwd" (password) and "otp" (TOTP).
+            var loginResult = await PrivateLogin(host, rememberMe, localAccount, new[] { "pwd", "otp" });
 
             return loginResult;
         }
@@ -206,7 +210,7 @@ public class LoginService : ILoginService
         throw new TotpKeyNotValidException("Totp key not valid");
     }
 
-    private async Task<LoginResult> PrivateLogin(string host, bool rememberMe, LocalAccount localAccount)
+    private async Task<LoginResult> PrivateLogin(string host, bool rememberMe, LocalAccount localAccount, IReadOnlyList<string> authenticationMethods)
     {
         var identity = await _identityService.GetIdentityAsync(localAccount.IdentityId);
 
@@ -224,7 +228,7 @@ public class LoginService : ILoginService
             expiration = DateTimeOffset.UtcNow.AddMonths(1);
         }
 
-        var claims = await GetClaimsForIdentityAsync(identity, host, rememberMe, expiration);
+        var claims = await GetClaimsForIdentityAsync(identity, host, rememberMe, expiration, authenticationMethods);
 
         var authenticationProperties = new AuthenticationProperties()
         {
@@ -246,7 +250,7 @@ public class LoginService : ILoginService
         return LoginResult.Success(principal, localAccount.LoginId);
     }
 
-    private async Task<List<Claim>> GetClaimsForIdentityAsync(Identity identity, string host, bool rememberMe, DateTimeOffset expiration)
+    private async Task<List<Claim>> GetClaimsForIdentityAsync(Identity identity, string host, bool rememberMe, DateTimeOffset expiration, IReadOnlyList<string> authenticationMethods)
     {
         var sessionId = _randomStringGenerator.GetRandomString(32);
 
@@ -260,8 +264,30 @@ public class LoginService : ILoginService
             new Claim(StandardClaims.Issuer, host, ClaimValueTypes.String,  RinsenIdentityConstants.RinsenIdentityProvider),
             new Claim(StandardClaims.Subject, identity.IdentityId.ToString(), ClaimValueTypes.String, RinsenIdentityConstants.RinsenIdentityProvider),
             new Claim(StandardClaims.SessionId, sessionId, ClaimValueTypes.String, RinsenIdentityConstants.RinsenIdentityProvider),
-            new Claim(StandardClaims.Expiration, expiration.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64)
+            new Claim(StandardClaims.Expiration, expiration.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64),
+            // OIDC-004: the time of this end-user authentication (Unix seconds).
+            // Carried on the session so the authorize endpoint can enforce
+            // max_age and the ID token can carry auth_time.
+            new Claim(StandardClaims.AuthenticationTime, DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64)
         };
+
+        // OIDC-005: the authentication methods used in this end-user
+        // authentication (e.g. "pwd", "otp"), one claim per method. Carried on
+        // the session so the ID token can carry amr (OIDC Core §2.5, IANA
+        // OAuth Authentication Method References).
+        foreach (var method in authenticationMethods)
+        {
+            claims.Add(new Claim(StandardClaims.AuthenticationMethodsReferences, method, ClaimValueTypes.String, RinsenIdentityConstants.RinsenIdentityProvider));
+        }
+
+        // OIDC-008: the Authentication Context Class reached by this end-user
+        // authentication (OIDC Core §2.5). Level 1 (password + 2FA) when an OTP
+        // method was used, otherwise level 0 (password only). Carried on the
+        // session so the authorize endpoint can enforce acr_values and the ID
+        // token can carry acr.
+        var acr = authenticationMethods.Contains("otp") ? AcrValues.Level1 : AcrValues.Level0;
+
+        claims.Add(new Claim(StandardClaims.AuthenticationContextClassReference, acr, ClaimValueTypes.String, RinsenIdentityConstants.RinsenIdentityProvider));
 
         var identityAttributes = await _identityAttributeStorage.GetIdentityAttributesAsync(identity.IdentityId);
 
@@ -302,6 +328,55 @@ public class LoginService : ILoginService
             throw new Exception("No active http context");
         }
 
+        // OIDC-011: back-channel logout (OIDC Back-Channel Logout 1.0). Before
+        // the session is ended, notify the Relying Parties (clients with a
+        // backchannel_logout_uri) that the End-User's session is ending, so they
+        // can tear down their own sessions. The sid/sub are read from the
+        // authenticated principal before the cookie is removed.
+        await NotifyBackchannelLogoutAsync(httpContext);
+
         await httpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+    }
+
+    /// <summary>
+    /// OIDC-011: resolves the back-channel logout notifier (if registered) and
+    /// asks it to notify the Relying Parties that the End-User's session is
+    /// ending. Resolved from the request services so the service does not take
+    /// a hard dependency on it (hosts without the identity provider use the
+    /// no-op default). Any failure is logged and never prevents the logout.
+    /// </summary>
+    private async Task NotifyBackchannelLogoutAsync(HttpContext httpContext)
+    {
+        var notifier = httpContext.RequestServices.GetService<IBackchannelLogoutNotifier>();
+
+        if (notifier is null)
+        {
+            return;
+        }
+
+        var user = httpContext.User;
+
+        if (user is null || user.Identity is null || !user.Identity.IsAuthenticated)
+        {
+            return;
+        }
+
+        var subjectId = user.FindFirstValue(StandardClaims.Subject);
+
+        if (string.IsNullOrEmpty(subjectId))
+        {
+            return;
+        }
+
+        var sessionId = user.FindFirstValue(StandardClaims.SessionId);
+
+        try
+        {
+            await notifier.NotifySessionEndedAsync(subjectId, sessionId);
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Back-channel logout notification for subject {SubjectId} failed", subjectId);
+        }
     }
 }

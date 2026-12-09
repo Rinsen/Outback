@@ -39,8 +39,8 @@ namespace Rinsen.IdentityProvider.Tests
             var result = await service.CreateAsync(IdentityId, LoginId, Password);
 
             Assert.True(result.Succeeded);
-            Assert.True(result.LocalAccount.IterationCount >= 600_000,
-                $"new account stored with iteration count {result.LocalAccount.IterationCount}, below the OWASP minimum");
+            Assert.True(result.LocalAccount!.IterationCount >= 600_000,
+                $"new account stored with iteration count {result.LocalAccount!.IterationCount}, below the OWASP minimum");
         }
 
         [Fact]
@@ -51,7 +51,7 @@ namespace Rinsen.IdentityProvider.Tests
             var legacyService = CreateService(storage, new IdentityOptions { IterationCount = 100_000 });
             var result = await legacyService.CreateAsync(IdentityId, LoginId, Password);
             Assert.True(result.Succeeded);
-            Assert.Equal(100_000, result.LocalAccount.IterationCount);
+            Assert.Equal(100_000, result.LocalAccount!.IterationCount);
 
             // A service configured with the new default must still validate the
             // legacy account's stored hash — verification is per-account, not per-service.
@@ -90,7 +90,7 @@ namespace Rinsen.IdentityProvider.Tests
                 IdentityId = identityId;
             }
 
-            public System.Security.Claims.ClaimsPrincipal ClaimsPrincipal { get; }
+            public System.Security.Claims.ClaimsPrincipal ClaimsPrincipal { get; } = null!;
             public Guid IdentityId { get; }
         }
 

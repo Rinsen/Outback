@@ -1,0 +1,15 @@
+# OIDC-009 · [P2] Support the `claims` parameter
+
+**Area:** 1 · OIDC Core Protocol Compliance
+
+- **Status:** Done
+- **Location:** `src/Outback/Rinsen.Outback/Models/AuthorizeModel.cs` (no `claims`) · `src/OutbackApp/Rinsen.IdentityProvider/Outback/UserInfoAccessor.cs:24–75`
+- **Problem:** No way to request specific or essential claims. `UserInfoAccessor` returns a fixed set based on scope; there is no `claims` request parameter (JSON or URI) and no `essential` handling.
+- **Acceptance criteria:**
+  - [x] `AuthorizeModel` accepts `claims` (JSON object or URI)
+  - [x] Requested optional claims are included in the ID token; `essential:true` claims that cannot be satisfied → `error=invalid_request` (or omitted per policy, documented)
+  - [x] Claims are still gated by the granted scopes
+  - [x] Tests: requested claim present; essential-but-unavailable → correct behavior
+- **Implementation:** `AuthorizeModel` now binds the `claims` parameter (OIDC Core §5.5). A new `ClaimsRequest` helper (`src/Outback/Rinsen.Outback/ClaimsRequest.cs`) parses it into a map of claim name → `essential` flag. The parameter must be a JSON object of claim names; a URI (a reference to a remote claims document) or malformed JSON is rejected as an `invalid_request` at the authorization endpoint — this Authorization Server does not fetch remote documents (documented policy). The raw `claims` string is captured on `AuthorizationCodeGrant.Claims` (persisted in `OutbackCodeGrants.Claims`) and read back by the token endpoint. When a claims request is present, `TokenService.CreateIdentityToken` includes only the requested user-info claims (still gated by the granted scopes via `UserInfoAccessor`); without a claims request, all available claims are included (current behavior). A claim marked `essential` that is not present in the resulting ID token (and is not one of the always-present standard claims `sub`/`iss`/`aud`/`exp`/`iat`) throws `EssentialClaimNotSatisfiedException`, which the authorization-code grant handler converts to an `invalid_request` at the token endpoint. The refresh-token flow has no claims request (it is bound to the authorization request), so its ID token includes all available claims (consistent with `auth_time`/`amr`/`acr`).
+- **Tests:** `tests/Rinsen.Outback.Tests/TokenClaimsTests.cs` (requested claim present and unrequested claim omitted; essential-but-unavailable throws `EssentialClaimNotSatisfiedException`; essential-but-available is included; no claims request includes all available claims; an essential standard claim `sub` is satisfied; the refresh flow includes all available claims). `tests/Rinsen.Outback.Tests/TokenClaimsHandlerTests.cs` (the token endpoint returns `invalid_request` when an essential claim is unavailable; the token is issued when the essential claim is available). `tests/Rinsen.Outback.Tests/OAuthClaimsTests.cs` (a valid claims request issues a code and is captured on the saved grant; no claims request issues a code; malformed JSON, a URI, and a JSON array are each an `invalid_request`).
+- **References:** OIDC Core §5.5

@@ -67,9 +67,11 @@ namespace Rinsen.Outback.Tests.Helpers
             return Task.CompletedTask;
         }
 
+        public Task<RefreshTokenGrant?> RevokeRefreshTokenAsync(string refreshToken, string clientId) => throw new NotSupportedException();
+
         public Task<Rinsen.Outback.Grants.AuthorizationCodeGrant> GetCodeGrantAsync(string code) => throw new NotSupportedException();
 
-        public Task<PersistedGrant> GetPersistedGrantAsync(string clientId, string subjectId) => throw new NotSupportedException();
+        public Task<PersistedGrant?> GetConsentAsync(string clientId, string subjectId, string scope) => throw new NotSupportedException();
 
         public Task<DeviceCodeGrant> GetDeviceAuthorizationGrantAsync(string deviceCode)
         {
@@ -83,7 +85,7 @@ namespace Rinsen.Outback.Tests.Helpers
 
         public Task SaveCodeGrantAsync(Rinsen.Outback.Grants.AuthorizationCodeGrant codeGrant) => throw new NotSupportedException();
 
-        public Task SavePersistedGrantAsync(PersistedGrant persistedGrant) => throw new NotSupportedException();
+        public Task SaveConsentAsync(PersistedGrant consent) => throw new NotSupportedException();
 
         public Task SaveDeviceAuthorizationGrantAsync(DeviceCodeGrant deviceAuthorizationGrant) => throw new NotSupportedException();
 

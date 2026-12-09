@@ -57,7 +57,10 @@ public class UserInfoAccessor : IUserInfoAccessor
                             result.Add(StandardClaims.EmailVerified, identity.EmailConfirmed ? "true" : "false");
                             break;
                         case StandardClaims.PhoneNumber:
-                            result.Add(StandardClaims.PhoneNumber, identity.PhoneNumber);
+                            if (!string.IsNullOrEmpty(identity.PhoneNumber))
+                            {
+                                result.Add(StandardClaims.PhoneNumber, identity.PhoneNumber);
+                            }
                             break;
                         case StandardClaims.PhoneNumberVerified:
                             result.Add(StandardClaims.PhoneNumberVerified, identity.PhoneNumberConfirmed ? "true" : "false");
@@ -68,8 +71,6 @@ public class UserInfoAccessor : IUserInfoAccessor
                 }
             }
         }
-
-        result.Add("fredde_test", "120");
 
         return result;
     }

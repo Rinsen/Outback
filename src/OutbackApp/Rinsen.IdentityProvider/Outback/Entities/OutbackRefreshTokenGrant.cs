@@ -22,5 +22,10 @@ public class OutbackRefreshTokenGrant
 
     public DateTimeOffset Expires { get; set; }
 
+    // OIDC-007: session identifier (sid) of the session this grant was created
+    // for, so the sid stays stable across refreshes. Nullable: pre-existing
+    // rows have no value.
+    public string? SessionId { get; set; }
+
     public virtual OutbackClient? Client { get; set; }
 }

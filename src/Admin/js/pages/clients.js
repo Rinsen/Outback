@@ -519,6 +519,12 @@ updateForm.innerHTML = `
             <label class="form-check-label" for="update-save-consent">Save consent</label>
           </div>
         </div>
+        <div class="col-md-6">
+          <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" id="update-require-par" name="requirePushedAuthorizationRequests">
+            <label class="form-check-label" for="update-require-par">Require pushed authorization requests</label>
+          </div>
+        </div>
       </div>
     </div>
     <div class="tab-pane fade" id="update-tab-tokens" role="tabpanel">
@@ -793,6 +799,7 @@ function fillUpdateForm(row) {
   el("active").checked = !!row.active;
   el("consentRequired").checked = !!row.consentRequired;
   el("saveConsent").checked = !!row.saveConsent;
+  el("requirePushedAuthorizationRequests").checked = !!row.requirePushedAuthorizationRequests;
   el("issueRefreshToken").checked = !!row.issueRefreshToken;
   el("issueIdentityToken").checked = !!row.issueIdentityToken;
   el("addUserInfoClaimsInIdentityToken").checked = !!row.addUserInfoClaimsInIdentityToken;
@@ -892,6 +899,7 @@ function buildUpdatePayload(row) {
     active: el("active").checked,
     consentRequired: el("consentRequired").checked,
     saveConsent: el("saveConsent").checked,
+    requirePushedAuthorizationRequests: el("requirePushedAuthorizationRequests").checked,
     issueRefreshToken: el("issueRefreshToken").checked,
     issueIdentityToken: el("issueIdentityToken").checked,
     addUserInfoClaimsInIdentityToken: el("addUserInfoClaimsInIdentityToken").checked,

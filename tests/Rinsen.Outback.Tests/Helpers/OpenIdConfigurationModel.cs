@@ -21,11 +21,17 @@ namespace Rinsen.Outback.Tests.Helpers
         [JsonPropertyName("token_endpoint")]
         public string TokenEndpoint { get; set; } = string.Empty;
 
+        [JsonPropertyName("revocation_endpoint")]
+        public string RevocationEndpoint { get; set; } = string.Empty;
+
         [JsonPropertyName("userinfo_endpoint")]
         public string UserInfoEndpoint { get; set; } = string.Empty;
 
         [JsonPropertyName("device_authorization_endpoint")]
         public string DeviceAuthorizationEndpoint { get; set; } = string.Empty;
+
+        [JsonPropertyName("end_session_endpoint")]
+        public string EndSessionEndpoint { get; set; } = string.Empty;
 
         [JsonPropertyName("frontchannel_logout_supported")]
         public bool FrontchannelLogoutSupported { get; set; }
@@ -57,14 +63,26 @@ namespace Rinsen.Outback.Tests.Helpers
         [JsonPropertyName("token_endpoint_auth_methods_supported")]
         public List<string> TokenEndpointAuthMethodsSupported { get; set; } = new List<string>();
 
+        [JsonPropertyName("revocation_endpoint_auth_methods_supported")]
+        public List<string> RevocationEndpointAuthMethodsSupported { get; set; } = new List<string>();
+
         [JsonPropertyName("subject_types_supported")]
         public List<string> SubjectTypesSupported { get; set; } = new List<string>();
 
         [JsonPropertyName("code_challenge_methods_supported")]
         public List<string> CodeChallengeMethodsSupported { get; set; } = new List<string>();
 
+        [JsonPropertyName("prompt_values_supported")]
+        public List<string> PromptValuesSupported { get; set; } = new List<string>();
+
         [JsonPropertyName("request_parameter_supported")]
         public bool RequestParameterSupported { get; set; }
+
+        [JsonPropertyName("pushed_authorization_request_endpoint")]
+        public string PushedAuthorizationRequestEndpoint { get; set; } = string.Empty;
+
+        [JsonPropertyName("require_pushed_authorization_requests")]
+        public bool RequirePushedAuthorizationRequests { get; set; }
 
     }
 }

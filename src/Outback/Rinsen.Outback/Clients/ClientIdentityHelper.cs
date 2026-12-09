@@ -11,8 +11,23 @@ public static class ClientIdentityHelper
 {
     public static ClientIdentity GetClientIdentity(TokenModel model, IHeaderDictionary headers)
     {
+        return GetClientIdentity(model.ClientId, model.ClientSecret, headers);
+    }
+
+    public static ClientIdentity GetClientIdentity(RevokeModel model, IHeaderDictionary headers)
+    {
+        return GetClientIdentity(model.ClientId, model.ClientSecret, headers);
+    }
+
+    public static ClientIdentity GetClientIdentity(PushedAuthorizationRequestModel model, IHeaderDictionary headers)
+    {
+        return GetClientIdentity(model.ClientId, model.ClientSecret, headers);
+    }
+
+    private static ClientIdentity GetClientIdentity(string clientId, string clientSecret, IHeaderDictionary headers)
+    {
         // Basic auth or post paramaters for client auth and not both
-        if (headers.ContainsKey("Authorization") && (!string.IsNullOrEmpty(model.ClientId) || !string.IsNullOrEmpty(model.ClientSecret)))
+        if (headers.ContainsKey("Authorization") && (!string.IsNullOrEmpty(clientId) || !string.IsNullOrEmpty(clientSecret)))
         {
             // Only one type of credentials is supported at the same time
             throw new SecurityException("Only one type of Authentication credentials is allowed for a client");
@@ -49,9 +64,9 @@ public static class ClientIdentityHelper
                 return new ClientIdentity(usernameAndPasswordParts[0], string.Empty);
             }
         }
-        else if (!string.IsNullOrEmpty(model.ClientId))
+        else if (!string.IsNullOrEmpty(clientId))
         {
-            return new ClientIdentity(model.ClientId, model.ClientSecret);
+            return new ClientIdentity(clientId, clientSecret);
         }
         else
         {

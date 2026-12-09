@@ -68,17 +68,41 @@ public class Client
     /// </summary>
     public bool AddUserInfoClaimsInIdentityToken { get; set; }
 
+    /// <summary>
+    /// STD-001: when true, this client MUST use Pushed Authorization Requests
+    /// (RFC 9126) — the authorize endpoint rejects a direct authorization
+    /// request (parameters in the query string) and only accepts a
+    /// <c>request_uri</c> obtained from the PAR endpoint.
+    /// </summary>
+    public bool RequirePushedAuthorizationRequests { get; set; }
+
     public List<ClientClaim> ClientClaims { get; set; } = new List<ClientClaim>();
 
     public List<string> Secrets { get; set; } = new List<string>();
 
     public List<string> Scopes { get; set; } = new List<string>();
 
+    /// <summary>
+    /// The scopes the client is allowed to request, with their display name and
+    /// description. Populated by the client accessor so consent screens can show
+    /// human-readable scope information.
+    /// </summary>
+    public List<ClientScope> ScopeDetails { get; set; } = new List<ClientScope>();
+
     public List<string> SupportedGrantTypes { get; set; } = new List<string>();
 
     public List<string> LoginRedirectUris { get; set; } = new List<string>();
 
     public List<string> PostLogoutRedirectUris { get; set; } = new List<string>();
+
+    /// <summary>
+    /// OIDC-011: the back-channel logout URIs (OIDC Back-Channel Logout 1.0).
+    /// When the End-User's session ends, the OpenID Provider POSTs a signed
+    /// <c>logout_token</c> to each of these URIs so the Relying Party can tear
+    /// down its own session. Empty when the client does not support back-channel
+    /// logout.
+    /// </summary>
+    public List<string> BackchannelLogoutUris { get; set; } = new List<string>();
 
     public List<string> AllowedCorsOrigins { get; set; } = new List<string>();
 
@@ -94,4 +118,20 @@ public enum ClientType : byte
     /// Clients without credentials are called "public clients"
     /// </summary>
     Public
+}
+
+/// <summary>
+/// A scope the client is allowed to request, with the display information a consent
+/// screen needs to present it to the end user.
+/// </summary>
+public class ClientScope
+{
+    /// <summary>The scope name (e.g. <c>openid</c>, <c>profile</c>).</summary>
+    public string Name { get; set; } = string.Empty;
+
+    /// <summary>The human-readable name shown on the consent screen.</summary>
+    public string DisplayName { get; set; } = string.Empty;
+
+    /// <summary>An optional description of what access the scope grants.</summary>
+    public string Description { get; set; } = string.Empty;
 }

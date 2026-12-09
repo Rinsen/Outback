@@ -49,6 +49,11 @@ public class GrantAccessor : ICodeGrantAccessor, IRefreshTokenGrantAccessor, IDe
             State = outbackCodeGrant.State,
             FamilyId = outbackCodeGrant.FamilyId,
             SubjectId = outbackCodeGrant.SubjectId.ToString(),
+            AuthTime = outbackCodeGrant.AuthTime,
+            Amr = outbackCodeGrant.Amr ?? string.Empty,
+            SessionId = outbackCodeGrant.SessionId ?? string.Empty,
+            Acr = outbackCodeGrant.Acr ?? string.Empty,
+            Claims = outbackCodeGrant.Claims ?? string.Empty,
         };
     }
 
@@ -82,22 +87,21 @@ public class GrantAccessor : ICodeGrantAccessor, IRefreshTokenGrantAccessor, IDe
         };
     }
 
-    public async Task<PersistedGrant> GetPersistedGrantAsync(string clientId, string subjectId)
+    public async Task<PersistedGrant?> GetConsentAsync(string clientId, string subjectId, string scope)
     {
         var subjectIdGuid = Guid.Parse(subjectId);
 
-#pragma warning disable CS8602 // Dereference of a possibly null reference.
-        var outbackPersistedGrant = await _outbackDbContext.PersistedGrants.Include(m => m.Client).SingleOrDefaultAsync(m => m.Client.ClientId == clientId && m.SubjectId == subjectIdGuid);
-#pragma warning restore CS8602 // Dereference of a possibly null reference.
+        // A user may have consented more than once (re-authorized), so return the most
+        // recent consent for the client/subject/scope rather than assuming a single row.
+        var outbackPersistedGrant = await _outbackDbContext.PersistedGrants
+            .Include(m => m.Client)
+            .Where(m => m.Client.ClientId == clientId && m.SubjectId == subjectIdGuid && m.Scope == scope)
+            .OrderByDescending(m => m.Created)
+            .FirstOrDefaultAsync();
 
-        if (outbackPersistedGrant == default)
+        if (outbackPersistedGrant == default || outbackPersistedGrant.Client is null)
         {
-            throw new Exception($"Persisted grant not found for client {clientId} and subject {subjectId}");
-        }
-
-        if (outbackPersistedGrant.Client is null)
-        {
-            throw new Exception($"No client found for persisted grant for client {clientId} and subject {subjectId}");
+            return null;
         }
 
         return new PersistedGrant
@@ -144,6 +148,7 @@ public class GrantAccessor : ICodeGrantAccessor, IRefreshTokenGrantAccessor, IDe
             RefreshToken = outbackRefreshTokenGrant.RefreshToken,
             FamilyId = outbackRefreshTokenGrant.FamilyId,
             Resolved = wasResolved,
+            SessionId = outbackRefreshTokenGrant.SessionId ?? string.Empty,
         };
     }
 
@@ -157,6 +162,62 @@ public class GrantAccessor : ICodeGrantAccessor, IRefreshTokenGrantAccessor, IDe
         }
 
         await _outbackDbContext.SaveChangesAsync();
+    }
+
+    public async Task<RefreshTokenGrant?> RevokeRefreshTokenAsync(string refreshToken, string clientId)
+    {
+        // Look the grant up by token value without consuming it, so ownership can be
+        // verified before anything is revoked (RFC 7009).
+        var outbackRefreshTokenGrant = await _outbackDbContext.RefreshTokenGrants.Include(m => m.Client).SingleOrDefaultAsync(m => m.RefreshToken == refreshToken);
+
+        if (outbackRefreshTokenGrant == default || outbackRefreshTokenGrant.Client is null)
+        {
+            return null;
+        }
+
+        var grantClientId = outbackRefreshTokenGrant.Client.ClientId;
+
+        // Only the owning client may revoke the token. When it belongs to a
+        // different client, return it untouched so the caller can reject the
+        // request (matching the refresh flow's client-ownership check).
+        if (!string.Equals(grantClientId, clientId, StringComparison.Ordinal))
+        {
+            return ToRefreshTokenGrant(outbackRefreshTokenGrant);
+        }
+
+        // The owning client revokes the token: mark it resolved (preserving an
+        // existing resolution time) and, per policy, revoke its rotation family.
+        outbackRefreshTokenGrant.Resolved ??= DateTimeOffset.Now;
+
+        if (outbackRefreshTokenGrant.FamilyId != Guid.Empty)
+        {
+            var familyGrants = await _outbackDbContext.RefreshTokenGrants.Where(m => m.FamilyId == outbackRefreshTokenGrant.FamilyId).ToListAsync();
+
+            foreach (var grant in familyGrants)
+            {
+                grant.Resolved ??= DateTimeOffset.Now;
+            }
+        }
+
+        await _outbackDbContext.SaveChangesAsync();
+
+        return ToRefreshTokenGrant(outbackRefreshTokenGrant);
+    }
+
+    private static RefreshTokenGrant ToRefreshTokenGrant(OutbackRefreshTokenGrant outbackRefreshTokenGrant)
+    {
+        return new RefreshTokenGrant
+        {
+            ClientId = outbackRefreshTokenGrant.Client!.ClientId,
+            Created = outbackRefreshTokenGrant.Created,
+            Expires = outbackRefreshTokenGrant.Expires,
+            Scope = outbackRefreshTokenGrant.Scope,
+            SubjectId = outbackRefreshTokenGrant.SubjectId.ToString(),
+            RefreshToken = outbackRefreshTokenGrant.RefreshToken,
+            FamilyId = outbackRefreshTokenGrant.FamilyId,
+            Resolved = outbackRefreshTokenGrant.Resolved,
+            SessionId = outbackRefreshTokenGrant.SessionId ?? string.Empty,
+        };
     }
 
     public async Task SaveCodeGrantAsync(AuthorizationCodeGrant codeGrant)
@@ -177,6 +238,11 @@ public class GrantAccessor : ICodeGrantAccessor, IRefreshTokenGrantAccessor, IDe
             State = codeGrant.State,
             SubjectId = Guid.Parse(codeGrant.SubjectId),
             FamilyId = codeGrant.FamilyId,
+            AuthTime = codeGrant.AuthTime,
+            Amr = string.IsNullOrEmpty(codeGrant.Amr) ? null : codeGrant.Amr,
+            SessionId = string.IsNullOrEmpty(codeGrant.SessionId) ? null : codeGrant.SessionId,
+            Acr = string.IsNullOrEmpty(codeGrant.Acr) ? null : codeGrant.Acr,
+            Claims = string.IsNullOrEmpty(codeGrant.Claims) ? null : codeGrant.Claims,
         };
 
         await _outbackDbContext.CodeGrants.AddAsync(outbackCodeGrant);
@@ -218,20 +284,36 @@ public class GrantAccessor : ICodeGrantAccessor, IRefreshTokenGrantAccessor, IDe
         await _outbackDbContext.SaveChangesAsync();
     }
 
-    public async Task SavePersistedGrantAsync(PersistedGrant persistedGrant)
+    public async Task SaveConsentAsync(PersistedGrant consent)
     {
-        var clientIntId = await _outbackDbContext.Clients.Where(m => m.ClientId == persistedGrant.ClientId).Select(m => m.Id).SingleAsync();
+        var clientIntId = await _outbackDbContext.Clients.Where(m => m.ClientId == consent.ClientId).Select(m => m.Id).SingleAsync();
+        var subjectIdGuid = Guid.Parse(consent.SubjectId);
+
+        // Upsert: if the user already consented to this scope for this client, refresh the
+        // expiry of the most recent consent instead of accumulating duplicate rows.
+        var existing = await _outbackDbContext.PersistedGrants
+            .Where(m => m.ClientId == clientIntId && m.SubjectId == subjectIdGuid && m.Scope == consent.Scope)
+            .OrderByDescending(m => m.Created)
+            .FirstOrDefaultAsync();
+
+        if (existing is not null)
+        {
+            existing.Expires = consent.Expires;
+
+            await _outbackDbContext.SaveChangesAsync();
+
+            return;
+        }
 
         await _outbackDbContext.PersistedGrants.AddAsync(new OutbackPersistedGrant
         {
             ClientId = clientIntId,
-            Expires = persistedGrant.Expires,
-            Scope = persistedGrant.Scope,
-            SubjectId = Guid.Parse(persistedGrant.SubjectId),
+            Expires = consent.Expires,
+            Scope = consent.Scope,
+            SubjectId = subjectIdGuid,
         });
 
         await _outbackDbContext.SaveChangesAsync();
-
     }
 
     public async Task SaveRefreshTokenGrantAsync(RefreshTokenGrant refreshTokenGrant)
@@ -247,6 +329,7 @@ public class GrantAccessor : ICodeGrantAccessor, IRefreshTokenGrantAccessor, IDe
             Scope = refreshTokenGrant.Scope,
             SubjectId = Guid.Parse(refreshTokenGrant.SubjectId),
             FamilyId = refreshTokenGrant.FamilyId,
+            SessionId = string.IsNullOrEmpty(refreshTokenGrant.SessionId) ? null : refreshTokenGrant.SessionId,
         });
 
         await _outbackDbContext.SaveChangesAsync();

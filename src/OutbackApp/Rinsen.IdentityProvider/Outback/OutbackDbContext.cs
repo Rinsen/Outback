@@ -19,6 +19,7 @@ public class OutbackDbContext : DbContext
     public DbSet<OutbackClientFamily> ClientFamilies => Set<OutbackClientFamily>();
     public DbSet<OutbackClientLoginRedirectUri> ClientLoginRedirectUris => Set<OutbackClientLoginRedirectUri>();
     public DbSet<OutbackClientPostLogoutRedirectUri> ClientPostLogoutRedirectUris => Set<OutbackClientPostLogoutRedirectUri>();
+    public DbSet<OutbackClientBackchannelLogoutUri> ClientBackchannelLogoutUris => Set<OutbackClientBackchannelLogoutUri>();
     public DbSet<OutbackClientScope> ClientScopes => Set<OutbackClientScope>();
     public DbSet<OutbackClientSecret> ClientSecrets => Set<OutbackClientSecret>();
     public DbSet<OutbackClientSupportedGrantType> ClientSupportedGrantTypes => Set<OutbackClientSupportedGrantType>();
@@ -26,6 +27,7 @@ public class OutbackDbContext : DbContext
     public DbSet<OutbackPersistedGrant> PersistedGrants => Set<OutbackPersistedGrant>();
     public DbSet<OutbackRefreshTokenGrant> RefreshTokenGrants => Set<OutbackRefreshTokenGrant>();
     public DbSet<OutbackDeviceAuthorizationGrant> DeviceAuthorizationGrants => Set<OutbackDeviceAuthorizationGrant>();
+    public DbSet<OutbackPushedAuthorizationRequest> PushedAuthorizationRequests => Set<OutbackPushedAuthorizationRequest>();
     public DbSet<OutbackScope> Scopes => Set<OutbackScope>();
     public DbSet<OutbackScopeClaim> ScopeClaims => Set<OutbackScopeClaim>();
     public DbSet<OutbackSecret> Secrets => Set<OutbackSecret>();
@@ -46,6 +48,10 @@ public class OutbackDbContext : DbContext
 
         modelBuilder.Entity<OutbackClientPostLogoutRedirectUri>()
             .ToTable("OutbackClientPostLogoutRedirectUris")
+            .HasKey(m => m.Id);
+
+        modelBuilder.Entity<OutbackClientBackchannelLogoutUri>()
+            .ToTable("OutbackClientBackchannelLogoutUris")
             .HasKey(m => m.Id);
 
         modelBuilder.Entity<OutbackClientScope>(clientScope => 
@@ -84,6 +90,13 @@ public class OutbackDbContext : DbContext
             .ToTable("OutbackDeviceAuthorizationGrants")
             .HasKey(m => m.Id);
 
+        modelBuilder.Entity<OutbackPushedAuthorizationRequest>(par =>
+        {
+            par.ToTable("OutbackPushedAuthorizationRequests");
+            par.HasKey(m => m.Id);
+            par.HasIndex(m => m.RequestUri).IsUnique();
+        });
+
         modelBuilder.Entity<OutbackClient>(client =>
         {
             client.ToTable("OutbackClients");
@@ -94,11 +107,13 @@ public class OutbackDbContext : DbContext
             client.HasMany(m => m.LoginRedirectUris).WithOne(m => m.Client).HasForeignKey(m => m.ClientId);
             client.HasMany(m => m.PersistedGrants).WithOne(m => m.Client).HasForeignKey(m => m.ClientId);
             client.HasMany(m => m.PostLogoutRedirectUris).WithOne(m => m.Client).HasForeignKey(m => m.ClientId);
+            client.HasMany(m => m.BackchannelLogoutUris).WithOne(m => m.Client).HasForeignKey(m => m.ClientId);
             client.HasMany(m => m.RefreshTokenGrants).WithOne(m => m.Client).HasForeignKey(m => m.ClientId);
             client.HasMany(m => m.Scopes).WithOne(m => m.Client).HasForeignKey(m => m.ClientId);
             client.HasMany(m => m.Secrets).WithOne(m => m.Client).HasForeignKey(m => m.ClientId);
             client.HasMany(m => m.SupportedGrantTypes).WithOne(m => m.Client).HasForeignKey(m => m.ClientId);
             client.HasMany(m => m.DeviceAuthorizationGrants).WithOne(m => m.Client).HasForeignKey(m => m.ClientId);
+            client.HasMany(m => m.PushedAuthorizationRequests).WithOne(m => m.Client).HasForeignKey(m => m.ClientId);
             client.HasOne(m => m.ClientFamily).WithMany(m => m.Clients).HasForeignKey(m => m.ClientFamilyId);
         });
 

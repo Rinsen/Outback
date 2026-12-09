@@ -25,7 +25,7 @@ public class GrantAccessorTests
         var exception = await Assert.ThrowsAsync<Exception>(() => accessor.GetRefreshTokenGrantAsync(RefreshToken));
 
         // Assert
-        Assert.False(exception.Message.Contains(RefreshToken));
+        Assert.DoesNotContain(RefreshToken, exception.Message);
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public class GrantAccessorTests
         var exception = await Assert.ThrowsAsync<Exception>(() => accessor.GetRefreshTokenGrantAsync(RefreshToken));
 
         // Assert
-        Assert.False(exception.Message.Contains(RefreshToken));
+        Assert.DoesNotContain(RefreshToken, exception.Message);
     }
 
     private static GrantAccessor CreateAccessor()

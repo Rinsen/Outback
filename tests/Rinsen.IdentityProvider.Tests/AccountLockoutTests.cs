@@ -109,7 +109,7 @@ namespace Rinsen.IdentityProvider.Tests
             var created = localAccountService.CreateAsync(IdentityId, LoginId, Password).GetAwaiter().GetResult();
             Assert.True(created.Succeeded);
 
-            return (localAccountService, created.LocalAccount, options);
+            return (localAccountService, created.LocalAccount!, options);
         }
 
         /// <summary>
@@ -119,9 +119,9 @@ namespace Rinsen.IdentityProvider.Tests
         /// </summary>
         private sealed class FakeLocalAccountStorage : ILocalAccountStorage
         {
-            private LocalAccount _localAccount;
+            private LocalAccount? _localAccount;
 
-            public FakeLocalAccountStorage(LocalAccount localAccount)
+            public FakeLocalAccountStorage(LocalAccount? localAccount)
             {
                 _localAccount = localAccount;
             }
@@ -154,7 +154,7 @@ namespace Rinsen.IdentityProvider.Tests
 
             public Task<List<LocalAccount>> GetAllAsync()
             {
-                return Task.FromResult(new List<LocalAccount> { _localAccount });
+                return Task.FromResult(new List<LocalAccount> { _localAccount! });
             }
 
             public Task UpdateAsync(LocalAccount localAccount)
@@ -180,7 +180,7 @@ namespace Rinsen.IdentityProvider.Tests
                 IdentityId = identityId;
             }
 
-            public ClaimsPrincipal ClaimsPrincipal { get; }
+            public ClaimsPrincipal ClaimsPrincipal { get; } = null!;
             public Guid IdentityId { get; }
         }
 
@@ -220,7 +220,7 @@ namespace Rinsen.IdentityProvider.Tests
 
         private sealed class StubHttpContextAccessor : IHttpContextAccessor
         {
-            public HttpContext HttpContext { get; set; }
+            public HttpContext? HttpContext { get; set; }
         }
     }
 }

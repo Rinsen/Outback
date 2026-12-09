@@ -13,7 +13,15 @@ namespace Rinsen.Outback.Grants
 
     internal interface IRefreshTokenGrantTypeHandler
     {
-        Task<string> CreateNewRefreshTokenAsync(Client client, string scope, string subjectId, Guid familyId);
+        /// <summary>
+        /// Creates a new refresh token grant for the client.
+        /// </summary>
+        /// <param name="sessionId">
+        /// OIDC-007: the session identifier (<c>sid</c>) of the session the grant
+        /// belongs to, so the <c>sid</c> stays stable across refreshes. Empty
+        /// when the session did not record one.
+        /// </param>
+        Task<string> CreateNewRefreshTokenAsync(Client client, string scope, string subjectId, Guid familyId, string sessionId);
     }
 
 
@@ -52,7 +60,7 @@ namespace Rinsen.Outback.Grants
                 return new TokenResponse { ErrorResponse = new ErrorResponse { Error = ErrorResponses.InvalidGrant } };
             }
 
-            var refreshToken = await CreateNewRefreshTokenAsync(client, refreshTokenGrant.Scope, refreshTokenGrant.SubjectId, refreshTokenGrant.FamilyId);
+            var refreshToken = await CreateNewRefreshTokenAsync(client, refreshTokenGrant.Scope, refreshTokenGrant.SubjectId, refreshTokenGrant.FamilyId, refreshTokenGrant.SessionId);
 
             var tokenResponse = await _tokenService.CreateTokenResponseAsync(client, refreshTokenGrant, refreshToken, issuer);
 
@@ -91,7 +99,7 @@ namespace Rinsen.Outback.Grants
             return refreshTokenGrant;
         }
 
-        public async Task<string> CreateNewRefreshTokenAsync(Client client, string scope, string subjectId, Guid familyId)
+        public async Task<string> CreateNewRefreshTokenAsync(Client client, string scope, string subjectId, Guid familyId, string sessionId)
         {
             var refreshToken = _randomStringGenerator.GetRandomString(40);
             var newRefreshTokenGrant = new RefreshTokenGrant
@@ -103,6 +111,10 @@ namespace Rinsen.Outback.Grants
                 Scope = scope,
                 SubjectId = subjectId,
                 FamilyId = familyId == Guid.Empty ? Guid.NewGuid() : familyId,
+                // OIDC-007: carry the session identifier forward so the sid stays
+                // stable across the session (refresh of the ID token keeps the
+                // same sid).
+                SessionId = sessionId ?? string.Empty,
             };
 
             await _refreshTokenGrantAccessor.SaveRefreshTokenGrantAsync(newRefreshTokenGrant);

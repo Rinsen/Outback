@@ -2,8 +2,16 @@
 
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
+    <Nullable>enable</Nullable>
 
     <IsPackable>false</IsPackable>
+
+    <!-- xUnit1051: threading TestContext.Current.CancellationToken through every
+         call site is low-value noise for these tests; suppressed.
+         ASPDEPR004/008: TestServer/WebHostBuilder is deprecated but still the right
+         tool for these custom-host tests; migrating to WebApplicationFactory would
+         be disproportionate; suppressed. -->
+    <NoWarn>$(NoWarn);xUnit1051;ASPDEPR004;ASPDEPR008</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>

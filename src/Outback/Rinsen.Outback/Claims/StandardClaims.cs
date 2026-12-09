@@ -70,6 +70,13 @@ public class StandardClaims
     public const string SessionId = "sid";
 
     /// <summary>
+    /// Access token hash used to bind an ID Token to a specific OAuth 2.0 Access Token. Its value is the base64url encoding of the left-most half of the hash of the octets of the ASCII representation of the access_token value, where the hash algorithm used is the hash algorithm used in the JWT Header's "alg" member.
+    /// string
+    /// OpenID Connect Core 1.0
+    /// </summary>
+    public const string AccessTokenHash = "at_hash";
+
+    /// <summary>
     /// Actor.
     /// string
     /// RFC8693
@@ -256,5 +263,15 @@ public class StandardClaims
     /// OpenID Connect Core 1.0
     /// </summary>
     public const string AuthorizedParty = "azp";
+
+    /// <summary>
+    /// The events that triggered the token. A JSON object whose keys are event
+    /// URIs and whose values are objects carrying event-specific information.
+    /// Used by the Back-Channel Logout protocol to signal the
+    /// <c>http://schemas.openid.net/event/backchannel-logout</c> event.
+    /// JSON object
+    /// OpenID Connect Back-Channel Logout 1.0
+    /// </summary>
+    public const string Events = "events";
 
 }

@@ -102,6 +102,15 @@ public class OutbackTableInstallation : DatabaseVersion
         outbackClientPostLogoutRedirectUrisTable.AddColumn(m => m.Updated);
         outbackClientPostLogoutRedirectUrisTable.AddColumn(m => m.Deleted);
 
+        var outbackClientBackchannelLogoutUrisTable = dbChangeList.AddNewTable<OutbackClientBackchannelLogoutUri>();
+        outbackClientBackchannelLogoutUrisTable.AddAutoIncrementColumn(m => m.Id);
+        outbackClientBackchannelLogoutUrisTable.AddColumn(m => m.ClientId).ForeignKey<OutbackClient>(m => m.Id);
+        outbackClientBackchannelLogoutUrisTable.AddColumn(m => m.Description, 1000);
+        outbackClientBackchannelLogoutUrisTable.AddColumn(m => m.BackchannelLogoutUri, 500);
+        outbackClientBackchannelLogoutUrisTable.AddColumn(m => m.Created);
+        outbackClientBackchannelLogoutUrisTable.AddColumn(m => m.Updated);
+        outbackClientBackchannelLogoutUrisTable.AddColumn(m => m.Deleted);
+
         var outbackClientScopesTable = dbChangeList.AddNewTable<OutbackClientScope>();
         outbackClientScopesTable.AddAutoIncrementColumn(m => m.Id);
         outbackClientScopesTable.AddColumn(m => m.ClientId).ForeignKey<OutbackClient>(m => m.Id);
@@ -134,6 +143,11 @@ public class OutbackTableInstallation : DatabaseVersion
         outbackCodeGrantsTable.AddColumn(m => m.Code, 200);
         outbackCodeGrantsTable.AddColumn(m => m.CodeChallenge, 1000);
         outbackCodeGrantsTable.AddColumn(m => m.CodeChallengeMethod, 200);
+        outbackCodeGrantsTable.AddColumn(m => m.AuthTime);
+        outbackCodeGrantsTable.AddColumn(m => m.Amr, 200).Null();
+        outbackCodeGrantsTable.AddColumn(m => m.SessionId, 200).Null();
+        outbackCodeGrantsTable.AddColumn(m => m.Acr, 200).Null();
+        outbackCodeGrantsTable.AddColumn(m => m.Claims, 4000).Null();
         outbackCodeGrantsTable.AddColumn(m => m.Expires);
         outbackCodeGrantsTable.AddColumn(m => m.FamilyId);
         outbackCodeGrantsTable.AddColumn(m => m.Nonce, 1000).Null();
@@ -158,6 +172,7 @@ public class OutbackTableInstallation : DatabaseVersion
         outbackRefreshTokenGrantsTable.AddColumn(m => m.Expires);
         outbackRefreshTokenGrantsTable.AddColumn(m => m.RefreshToken, 200);
         outbackRefreshTokenGrantsTable.AddColumn(m => m.FamilyId);
+        outbackRefreshTokenGrantsTable.AddColumn(m => m.SessionId, 200).Null();
         outbackRefreshTokenGrantsTable.AddColumn(m => m.Resolved);
         outbackRefreshTokenGrantsTable.AddColumn(m => m.Scope, 2000);
         outbackRefreshTokenGrantsTable.AddColumn(m => m.SubjectId).ForeignKey("Identities", "IdentityId");

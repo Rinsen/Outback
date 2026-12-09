@@ -89,15 +89,27 @@ namespace Rinsen.Outback.Grants
             }
 
             AccessTokenResponse accessTokenResponse;
-            if (client.IssueRefreshToken)
+            try
             {
-                var refreshToken = await _refreshTokenGrantTypeHandler.CreateNewRefreshTokenAsync(client, persistedGrant.Scope, persistedGrant.SubjectId, persistedGrant.FamilyId);
+                if (client.IssueRefreshToken)
+                {
+                    var refreshToken = await _refreshTokenGrantTypeHandler.CreateNewRefreshTokenAsync(client, persistedGrant.Scope, persistedGrant.SubjectId, persistedGrant.FamilyId, persistedGrant.SessionId);
 
-                accessTokenResponse = await _tokenFactory.CreateTokenResponseAsync(client, persistedGrant, refreshToken, issuer);
+                    accessTokenResponse = await _tokenFactory.CreateTokenResponseAsync(client, persistedGrant, refreshToken, issuer);
+                }
+                else
+                {
+                    accessTokenResponse = await _tokenFactory.CreateTokenResponseAsync(client, persistedGrant, issuer);
+                }
             }
-            else
+            catch (EssentialClaimNotSatisfiedException e)
             {
-                accessTokenResponse = await _tokenFactory.CreateTokenResponseAsync(client, persistedGrant, issuer);
+                // OIDC-009: an essential claim (OIDC Core §5.5) could not be
+                // satisfied for the granted scopes — the token endpoint returns
+                // an invalid_request.
+                _logger.LogWarning("Essential claim {ClaimName} could not be satisfied for client {ClientId}", e.ClaimName, client.ClientId);
+
+                return new TokenResponse { ErrorResponse = new ErrorResponse { Error = ErrorResponses.InvalidRequest } };
             }
 
             return new TokenResponse { AccessTokenResponse = accessTokenResponse };
@@ -129,9 +141,67 @@ namespace Rinsen.Outback.Grants
             return codeGrant;
         }
 
-        public Task<string> GetCodeForExistingConsentAsync(Client client, ClaimsPrincipal user, AuthorizeModel model)
+        /// <summary>
+        /// Returns an authorization code when the user has already given a valid (unexpired)
+        /// consent for the requested scope, creating the code grant in the process. Returns an
+        /// empty string when there is no valid consent, so the caller can present the consent
+        /// screen.
+        /// </summary>
+        public async Task<string> GetCodeForExistingConsentAsync(Client client, ClaimsPrincipal user, AuthorizeModel model)
         {
-            throw new NotImplementedException();
+            var subjectId = GetSubjectId(user);
+
+            var consent = await _codeGrantAccessor.GetConsentAsync(client.ClientId, subjectId, model.Scope);
+
+            if (consent is null || consent.Expires < DateTimeOffset.UtcNow)
+            {
+                // No (valid) consent — the caller must present the consent screen.
+                return string.Empty;
+            }
+
+            // A valid consent exists — issue the code without prompting again.
+            return await CreateCodeAndStoreCodeGrantAsync(client, user, model);
+        }
+
+        /// <summary>
+        /// Records the user's consent for the requested scope, honoring the client's
+        /// <see cref="Client.SaveConsent"/> and <see cref="Client.SavedConsentLifetime"/>
+        /// settings. Clients that do not save consent are a no-op (they always prompt).
+        /// </summary>
+        public async Task SaveConsentAsync(Client client, ClaimsPrincipal user, AuthorizeModel model)
+        {
+            if (!client.SaveConsent)
+            {
+                return;
+            }
+
+            var subjectId = GetSubjectId(user);
+
+            await _codeGrantAccessor.SaveConsentAsync(new PersistedGrant
+            {
+                ClientId = client.ClientId,
+                SubjectId = subjectId,
+                Scope = model.Scope,
+                Created = DateTimeOffset.UtcNow,
+                Expires = DateTimeOffset.UtcNow.AddMinutes(client.SavedConsentLifetime),
+            });
+        }
+
+        private static string GetSubjectId(ClaimsPrincipal user)
+        {
+            if (!user.Claims.Any(m => m.Type == "sub"))
+            {
+                throw new SecurityException("sub claim not found");
+            }
+
+            var subjectId = user.FindFirstValue("sub");
+
+            if (string.IsNullOrEmpty(subjectId))
+            {
+                throw new SecurityException("sub claim empty is not supported");
+            }
+
+            return subjectId;
         }
 
         public async Task<string> CreateCodeAndStoreCodeGrantAsync(Client client, ClaimsPrincipal user, AuthorizeModel model)
@@ -154,7 +224,16 @@ namespace Rinsen.Outback.Grants
                 State = model.State,
                 FamilyId = Guid.NewGuid(),
                 Expires = DateTimeOffset.UtcNow.AddSeconds(client.AuthorityCodeLifetime),
-                Created = DateTimeOffset.UtcNow
+                Created = DateTimeOffset.UtcNow,
+                AuthTime = GetAuthTime(user),
+                Amr = GetAmr(user),
+                SessionId = GetSessionId(user),
+                Acr = GetAcr(user),
+                // OIDC-009: the claims parameter is validated in the controller
+                // (a JSON object of claim names); it is carried on the grant so
+                // the token endpoint can filter the ID token's claims and enforce
+                // essential claims.
+                Claims = model.Claims
             };
 
             SetSubjectId(user, grant);
@@ -166,19 +245,57 @@ namespace Rinsen.Outback.Grants
 
         private static void SetSubjectId(ClaimsPrincipal user, AuthorizationCodeGrant grant)
         {
-            if (!user.Claims.Any(m => m.Type == "sub"))
-            {
-                throw new SecurityException("sub claim not found");
-            }
+            grant.SubjectId = GetSubjectId(user);
+        }
 
-            var subjectId = user.FindFirstValue("sub");
+        /// <summary>
+        /// OIDC-004: reads the <c>auth_time</c> claim (the time of the last
+        /// end-user authentication, captured at login) from the user principal.
+        /// The claim is stored as Unix seconds; returns null when the claim is
+        /// missing or unparseable, in which case the ID token omits <c>auth_time</c>.
+        /// </summary>
+        private static DateTimeOffset? GetAuthTime(ClaimsPrincipal user)
+        {
+            var authTime = user.FindFirstValue("auth_time");
 
-            if (string.IsNullOrEmpty(subjectId))
-            {
-                throw new SecurityException("sub claim empty is not supported");
-            }
+            return long.TryParse(authTime, out var value) ? DateTimeOffset.FromUnixTimeSeconds(value) : null;
+        }
 
-            grant.SubjectId = subjectId;
+        /// <summary>
+        /// OIDC-005: reads the <c>amr</c> claims (the authentication methods
+        /// used in the last end-user authentication, e.g. "pwd", "otp") from
+        /// the user principal. Returns them space-separated (same convention
+        /// as <c>Scope</c>); empty when no method was recorded, in which case
+        /// the ID token omits <c>amr</c>.
+        /// </summary>
+        private static string GetAmr(ClaimsPrincipal user)
+        {
+            return string.Join(' ', user.FindAll("amr").Select(m => m.Value).Where(m => !string.IsNullOrEmpty(m)));
+        }
+
+        /// <summary>
+        /// OIDC-007: reads the <c>sid</c> claim (the session identifier,
+        /// generated at login) from the user principal. Returns empty when the
+        /// claim is missing, in which case the ID token omits <c>sid</c>.
+        /// </summary>
+        private static string GetSessionId(ClaimsPrincipal user)
+        {
+            var sessionId = user.FindFirstValue("sid");
+
+            return sessionId ?? string.Empty;
+        }
+
+        /// <summary>
+        /// OIDC-008: reads the <c>acr</c> claim (the Authentication Context
+        /// Class reached by the last end-user authentication, captured at login)
+        /// from the user principal. Returns empty when the claim is missing, in
+        /// which case the ID token omits <c>acr</c>.
+        /// </summary>
+        private static string GetAcr(ClaimsPrincipal user)
+        {
+            var acr = user.FindFirstValue("acr");
+
+            return acr ?? string.Empty;
         }
     }
 }

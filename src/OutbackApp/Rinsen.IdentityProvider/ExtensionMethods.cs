@@ -8,6 +8,7 @@ using System.Security.Claims;
 using System.Linq;
 using Microsoft.Data.SqlClient;
 using Rinsen.IdentityProvider.Outback;
+using Rinsen.Outback;
 using Rinsen.Outback.Claims;
 using Microsoft.Extensions.Hosting;
 using Microsoft.AspNetCore.Authorization;
@@ -54,10 +55,17 @@ public static class ExtensionMethods
         services.AddScoped<ICodeGrantAccessor, GrantAccessor>();
         services.AddScoped<IRefreshTokenGrantAccessor, GrantAccessor>();
         services.AddScoped<IDeviceAuthorizationGrantAccessor, GrantAccessor>();
+        // STD-001: persistent Pushed Authorization Request store (RFC 9126).
+        // Registered before AddRinsenOutback runs, so it wins over the
+        // in-memory default (TryAddSingleton) for hosts that use the identity
+        // provider.
+        services.AddScoped<IPushedAuthorizationRequestStore, PushedAuthorizationRequestStore>();
         services.AddScoped<IScopeAccessor, ScopeAccessor>();
         services.AddScoped<IUserInfoAccessor, UserInfoAccessor>();
         services.AddScoped<ITokenSigningAccessor, TokenSigningAccessor>();
         services.AddScoped<IWellKnownSigningAccessor, TokenSigningAccessor>();
+        services.AddScoped<IBackchannelLogoutNotifier, BackchannelLogoutNotifier>();
+        services.AddHttpClient();
         services.AddScoped<ClientService>();
         services.AddScoped<ScopeService>();
         services.AddScoped<DefaultInstaller>();

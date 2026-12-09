@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Security.Claims;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
@@ -16,6 +17,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Rinsen.IdentityProvider;
 using Rinsen.IdentityProvider.LocalAccounts;
+using Rinsen.Outback;
 using Rinsen.Outback.Claims;
 using Xunit;
 
@@ -90,7 +92,37 @@ namespace Rinsen.IdentityProvider.Tests
             Assert.Empty(sessionStorage.AllSessions);
         }
 
-        private static TestServer CreateServer(FakeSessionStorage sessionStorage)
+        [Fact]
+        public async Task LogoutAsync_TriggersBackchannelLogoutNotifier()
+        {
+            // Arrange
+            var notifier = new CapturingBackchannelLogoutNotifier();
+            var sessionStorage = new FakeSessionStorage();
+            var server = CreateServer(sessionStorage, notifier);
+            using var client = server.CreateClient();
+
+            // Act 1: sign in
+            var loginResponse = await client.GetAsync("/login");
+            Assert.Equal(HttpStatusCode.OK, loginResponse.StatusCode);
+
+            var setCookie = Assert.Single(loginResponse.Headers.GetValues("Set-Cookie"));
+            var cookiePair = setCookie.Split(';', 2)[0].Trim();
+            var cookieName = cookiePair.Split('=', 2)[0].Trim();
+            var cookieValue = cookiePair.Split('=', 2)[1].Trim();
+
+            // Act 2: log out, replaying the authentication cookie
+            var logoutRequest = new HttpRequestMessage(HttpMethod.Get, "/logout");
+            logoutRequest.Headers.Add("Cookie", $"{cookieName}={cookieValue}");
+            var logoutResponse = await client.SendAsync(logoutRequest);
+            Assert.Equal(HttpStatusCode.OK, logoutResponse.StatusCode);
+
+            // Assert: the notifier was called with the subject and session id from the principal
+            var call = Assert.Single(notifier.Calls);
+            Assert.Equal(IdentityId.ToString(), call.SubjectId);
+            Assert.Equal(SessionId, call.SessionId);
+        }
+
+        private static TestServer CreateServer(FakeSessionStorage sessionStorage, IBackchannelLogoutNotifier? backchannelLogoutNotifier = null)
         {
             var httpContextAccessor = new HttpContextAccessor();
             var ticketStore = new SqlTicketStore(sessionStorage, httpContextAccessor);
@@ -122,6 +154,11 @@ namespace Rinsen.IdentityProvider.Tests
                         services.AddSingleton<RandomStringGenerator>();
                         services.AddSingleton(new IdentityOptions());
                         services.AddScoped<PasswordHashGenerator>();
+
+                        if (backchannelLogoutNotifier is not null)
+                        {
+                            services.AddSingleton(backchannelLogoutNotifier);
+                        }
                     })
                     .Configure(app =>
                     {
@@ -207,19 +244,34 @@ namespace Rinsen.IdentityProvider.Tests
                 return Task.FromResult<IEnumerable<Session>>(result);
             }
 
-            public Task<Session> GetAsync(string sessionId, bool includeDeleted = false)
+            public Task<Session?> GetAsync(string sessionId, bool includeDeleted = false)
             {
                 if (_sessions.TryGetValue(sessionId, out var session) && (includeDeleted || session.Deleted is null))
                 {
-                    return Task.FromResult(session);
+                    return Task.FromResult<Session?>(session);
                 }
 
-                return Task.FromResult<Session>(null);
+                return Task.FromResult<Session?>(null);
             }
 
             public Task UpdateAsync(Session session)
             {
                 _sessions[session.SessionId] = session;
+                return Task.CompletedTask;
+            }
+        }
+
+        /// <summary>
+        /// Captures the <see cref="IBackchannelLogoutNotifier.NotifySessionEndedAsync"/>
+        /// calls so a test can assert the logout triggered a back-channel logout.
+        /// </summary>
+        private sealed class CapturingBackchannelLogoutNotifier : IBackchannelLogoutNotifier
+        {
+            public List<(string SubjectId, string? SessionId)> Calls { get; } = new();
+
+            public Task NotifySessionEndedAsync(string subjectId, string? sessionId, CancellationToken cancellationToken = default)
+            {
+                Calls.Add((subjectId, sessionId));
                 return Task.CompletedTask;
             }
         }
