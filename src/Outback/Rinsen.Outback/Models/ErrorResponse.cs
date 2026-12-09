@@ -159,4 +159,12 @@ public static class ErrorResponses
     /// </summary>
     public const string InteractionRequired = "interaction_required";
 
+    /// <summary>
+    /// <para>Only for the authorization endpoint using a Pushed Authorization
+    /// Request (RFC 9126 §2.1.1)</para>
+    /// The <c>request_uri</c> is invalid — it does not reference a stored
+    /// request, has already been used (single-use), or has expired.
+    /// </summary>
+    public const string InvalidRequestUri = "invalid_request_uri";
+
 }

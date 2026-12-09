@@ -89,13 +89,13 @@ public class TwoFactorSessionSecurityTests
 
         Assert.NotNull(field);
 
-        var sql = (string)field.GetValue(null);
+        var sql = (string)field.GetValue(null)!;
         Assert.Contains("Deleted IS NULL", sql);
     }
 
     private static (LoginService, FakeLocalAccountService, FakeUsedTotpLogStorage) CreateLoginService(
-        TwoFactorAuthenticationSession session,
-        Exception getException = null)
+        TwoFactorAuthenticationSession? session,
+        Exception? getException = null)
     {
         var totpLogStorage = new FakeUsedTotpLogStorage();
         var localAccountService = new FakeLocalAccountService(new LocalAccount
@@ -327,32 +327,32 @@ public class TwoFactorSessionSecurityTests
             HttpContext = httpContext;
         }
 
-        public HttpContext HttpContext { get; set; }
+        public HttpContext? HttpContext { get; set; }
     }
 
     private sealed class FakeAuthenticationService : IAuthenticationService
     {
-        public Task<AuthenticateResult> AuthenticateAsync(HttpContext context, string scheme)
+        public Task<AuthenticateResult> AuthenticateAsync(HttpContext context, string? scheme)
         {
             return Task.FromResult(AuthenticateResult.NoResult());
         }
 
-        public Task SignInAsync(HttpContext context, string scheme, ClaimsPrincipal user, AuthenticationProperties properties)
+        public Task SignInAsync(HttpContext context, string? scheme, ClaimsPrincipal user, AuthenticationProperties? properties)
         {
             return Task.CompletedTask;
         }
 
-        public Task SignOutAsync(HttpContext context, string scheme, AuthenticationProperties properties)
+        public Task SignOutAsync(HttpContext context, string? scheme, AuthenticationProperties? properties)
         {
             return Task.CompletedTask;
         }
 
-        public Task ChallengeAsync(HttpContext context, string scheme, AuthenticationProperties properties)
+        public Task ChallengeAsync(HttpContext context, string? scheme, AuthenticationProperties? properties)
         {
             return Task.CompletedTask;
         }
 
-        public Task ForbidAsync(HttpContext context, string scheme, AuthenticationProperties properties)
+        public Task ForbidAsync(HttpContext context, string? scheme, AuthenticationProperties? properties)
         {
             return Task.CompletedTask;
         }

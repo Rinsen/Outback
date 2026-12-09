@@ -71,7 +71,7 @@ provider + app), `src/Admin` (admin UI).
 
 | Item | Title | Status |
 |---|---|---|
-| [DEF-001](DEF-001-fredde-test-claim.md) | [P1] Remove the `fredde_test` debug claim | Open |
+| [DEF-001](DEF-001-fredde-test-claim.md) | [P1] Remove the `fredde_test` debug claim | Done |
 
 ## Suggested sequencing
 

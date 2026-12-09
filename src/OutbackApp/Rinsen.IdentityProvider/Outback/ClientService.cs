@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Rinsen.IdentityProvider.Outback.Entities;
+using Rinsen.Outback;
 using Rinsen.Outback.Clients;
 using Rinsen.Outback.Helpers;
 
@@ -302,6 +303,15 @@ public class ClientService
 
         foreach (var backchannelLogoutUri in updatedClient.BackchannelLogoutUris.Where(m => !string.IsNullOrEmpty(m.BackchannelLogoutUri)))
         {
+            // OIDC-011: validate the backchannel_logout_uri before it is
+            // persisted. The provider makes an outbound POST to this URI when a
+            // session ends, so an unvalidated value is a server-side request
+            // forgery (SSRF) surface.
+            if (!BackchannelLogoutUriValidator.TryValidate(backchannelLogoutUri.BackchannelLogoutUri, out var validationError))
+            {
+                throw new ArgumentException($"Invalid backchannel_logout_uri '{backchannelLogoutUri.BackchannelLogoutUri}': {validationError}", nameof(updatedClient));
+            }
+
             var existingBackchannelLogoutUri = client.BackchannelLogoutUris.SingleOrDefault(m => m.BackchannelLogoutUri == backchannelLogoutUri.BackchannelLogoutUri);
 
             if (existingBackchannelLogoutUri == default)
@@ -495,6 +505,7 @@ public class ClientService
             || client.IdentityTokenLifetime != updatedClient.IdentityTokenLifetime
             || client.IssueRefreshToken != updatedClient.IssueRefreshToken
             || client.Name != updatedClient.Name
+            || client.RequirePushedAuthorizationRequests != updatedClient.RequirePushedAuthorizationRequests
             || client.SaveConsent != updatedClient.SaveConsent
             || client.SavedConsentLifetime != updatedClient.SavedConsentLifetime;
     }
@@ -512,6 +523,7 @@ public class ClientService
         client.IdentityTokenLifetime = updatedClient.IdentityTokenLifetime;
         client.IssueRefreshToken = updatedClient.IssueRefreshToken;
         client.Name = updatedClient.Name;
+        client.RequirePushedAuthorizationRequests = updatedClient.RequirePushedAuthorizationRequests;
         client.SaveConsent = updatedClient.SaveConsent;
         client.SavedConsentLifetime = updatedClient.SavedConsentLifetime;
     }

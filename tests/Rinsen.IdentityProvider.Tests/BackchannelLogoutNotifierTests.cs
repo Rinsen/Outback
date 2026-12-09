@@ -230,9 +230,43 @@ namespace Rinsen.IdentityProvider.Tests
             Assert.Contains(secondUri, uris);
         }
 
+        [Fact]
+        public async Task NotifySessionEndedAsync_NoIssuer_NoHttpContext_SendsNothing()
+        {
+            // Arrange: no Issuer configured and no HTTP context, so the issuer
+            // cannot be resolved. The notifier must fail closed rather than
+            // emit a token with an empty iss claim.
+            var (notifier, handler, _, _) = await CreateNotifierAsync(backchannelLogoutUris: new[] { BackchannelLogoutUri }, issuer: null);
+
+            // Act
+            await notifier.NotifySessionEndedAsync(SubjectId, SessionId);
+
+            // Assert: no outbound request, no token with an empty iss.
+            Assert.Empty(handler.Requests);
+        }
+
+        [Fact]
+        public async Task NotifySessionEndedAsync_LinkLocalBackchannelLogoutUri_SkipsUri()
+        {
+            // Arrange: a link-local URI (the cloud metadata endpoint) registered
+            // directly in the database, simulating a row created before
+            // registration-time validation existed. The notifier must refuse to
+            // make the outbound request (SSRF defense in depth) while still
+            // delivering to the valid URI.
+            var metadataUri = "http://169.254.169.254/latest/meta-data/";
+            var (notifier, handler, _, _) = await CreateNotifierAsync(backchannelLogoutUris: new[] { BackchannelLogoutUri, metadataUri });
+
+            // Act
+            await notifier.NotifySessionEndedAsync(SubjectId, SessionId);
+
+            // Assert: only the valid URI received the token.
+            var uris = handler.Requests.Select(m => m.Uri).ToArray();
+            Assert.Equal(new[] { BackchannelLogoutUri }, uris);
+        }
+
         // ---- Helpers ----
 
-        private static async Task<(BackchannelLogoutNotifier notifier, CapturingHttpMessageHandler handler, FakeTokenSigningAccessor signingAccessor, DbContextOptions<OutbackDbContext> options)> CreateNotifierAsync(string[] backchannelLogoutUris, bool active = true, bool deletedUri = false)
+        private static async Task<(BackchannelLogoutNotifier notifier, CapturingHttpMessageHandler handler, FakeTokenSigningAccessor signingAccessor, DbContextOptions<OutbackDbContext> options)> CreateNotifierAsync(string[] backchannelLogoutUris, bool active = true, bool deletedUri = false, string? issuer = Issuer)
         {
             var options = new DbContextOptionsBuilder<OutbackDbContext>()
                 .UseInMemoryDatabase(Guid.NewGuid().ToString())
@@ -279,7 +313,7 @@ namespace Rinsen.IdentityProvider.Tests
                 new HttpContextAccessor(),
                 NullLogger<BackchannelLogoutNotifier>.Instance)
             {
-                Issuer = Issuer,
+                Issuer = issuer,
             };
 
             return (notifier, handler, signingAccessor, options);
@@ -349,10 +383,10 @@ namespace Rinsen.IdentityProvider.Tests
 
             if (aud.ValueKind == JsonValueKind.Array)
             {
-                return aud.EnumerateArray().Single().GetString();
+                return aud.EnumerateArray().Single().GetString()!;
             }
 
-            return aud.GetString();
+            return aud.GetString()!;
         }
 
         private static Dictionary<string, string> ParseForm(string body)

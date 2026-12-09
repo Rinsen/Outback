@@ -109,6 +109,20 @@ namespace Rinsen.Outback.Tests
         }
 
         [Fact]
+        public async Task PushedAuthorizationRequestEndpoint_IsAdvertised()
+        {
+            var client = await CreateClientAsync();
+
+            var openIdConfigurationModel = await client.GetOpenIdConfiguration();
+
+            // STD-001: the PAR endpoint (RFC 9126) is advertised. The server does
+            // not globally require PAR (per-client enforcement is a separate
+            // setting), so require_pushed_authorization_requests is false.
+            Assert.Equal("http://localhost/oauth/par", openIdConfigurationModel.PushedAuthorizationRequestEndpoint);
+            Assert.False(openIdConfigurationModel.RequirePushedAuthorizationRequests);
+        }
+
+        [Fact]
         public async Task PromptValuesSupported_IsAdvertised()
         {
             var client = await CreateClientAsync();

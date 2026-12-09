@@ -19,6 +19,14 @@ public class OutbackClient : ICreatedAndUpdatedTimestamp, ISoftDelete
 
     public bool AddUserInfoClaimsInIdentityToken { get; set; } = false;
 
+    /// <summary>
+    /// STD-001: when true, this client MUST use Pushed Authorization Requests
+    /// (RFC 9126) — the authorize endpoint rejects a direct authorization
+    /// request and only accepts a <c>request_uri</c> obtained from the PAR
+    /// endpoint.
+    /// </summary>
+    public bool RequirePushedAuthorizationRequests { get; set; } = false;
+
     public bool IssueRefreshToken { get; set; } = false;
 
     public bool IssueIdentityToken { get; set; } = true;
@@ -84,4 +92,11 @@ public class OutbackClient : ICreatedAndUpdatedTimestamp, ISoftDelete
 
     [JsonIgnore]
     public List<OutbackDeviceAuthorizationGrant> DeviceAuthorizationGrants { get; set; } = new List<OutbackDeviceAuthorizationGrant>();
+
+    /// <summary>
+    /// STD-001: the Pushed Authorization Requests (RFC 9126) pushed by this
+    /// client.
+    /// </summary>
+    [JsonIgnore]
+    public List<OutbackPushedAuthorizationRequest> PushedAuthorizationRequests { get; set; } = new List<OutbackPushedAuthorizationRequest>();
 }

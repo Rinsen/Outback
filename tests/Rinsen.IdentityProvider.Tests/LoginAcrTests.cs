@@ -346,12 +346,12 @@ namespace Rinsen.IdentityProvider.Tests
                 HttpContext = httpContext;
             }
 
-            public HttpContext HttpContext { get; set; }
+            public HttpContext? HttpContext { get; set; }
         }
 
         private sealed class CapturingAuthenticationService : IAuthenticationService
         {
-            public ClaimsPrincipal LastSignedInPrincipal { get; private set; }
+            public ClaimsPrincipal? LastSignedInPrincipal { get; private set; }
 
             public Task<AuthenticateResult> AuthenticateAsync(HttpContext httpContext, string? scheme)
             {

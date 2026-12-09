@@ -55,6 +55,11 @@ public static class ExtensionMethods
         services.AddScoped<ICodeGrantAccessor, GrantAccessor>();
         services.AddScoped<IRefreshTokenGrantAccessor, GrantAccessor>();
         services.AddScoped<IDeviceAuthorizationGrantAccessor, GrantAccessor>();
+        // STD-001: persistent Pushed Authorization Request store (RFC 9126).
+        // Registered before AddRinsenOutback runs, so it wins over the
+        // in-memory default (TryAddSingleton) for hosts that use the identity
+        // provider.
+        services.AddScoped<IPushedAuthorizationRequestStore, PushedAuthorizationRequestStore>();
         services.AddScoped<IScopeAccessor, ScopeAccessor>();
         services.AddScoped<IUserInfoAccessor, UserInfoAccessor>();
         services.AddScoped<ITokenSigningAccessor, TokenSigningAccessor>();

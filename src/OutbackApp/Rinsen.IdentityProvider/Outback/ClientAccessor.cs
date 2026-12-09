@@ -91,6 +91,7 @@ public class ClientAccessor : IClientAccessor, IClientSecretRehasher
             LoginRedirectUris = outbackClient.LoginRedirectUris.Where(m => m.Deleted == null).Select(m => m.LoginRedirectUri).ToList(),
             PostLogoutRedirectUris = outbackClient.PostLogoutRedirectUris.Where(m => m.Deleted == null).Select(m => m.PostLogoutRedirectUri).ToList(),
             BackchannelLogoutUris = outbackClient.BackchannelLogoutUris.Where(m => m.Deleted == null).Select(m => m.BackchannelLogoutUri).ToList(),
+            RequirePushedAuthorizationRequests = outbackClient.RequirePushedAuthorizationRequests,
             RefreshTokenLifetime = outbackClient.RefreshTokenLifetime,
             SaveConsent = outbackClient.SaveConsent,
             SavedConsentLifetime = outbackClient.SavedConsentLifetime,

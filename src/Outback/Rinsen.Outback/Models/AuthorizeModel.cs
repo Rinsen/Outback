@@ -1,5 +1,4 @@
-﻿using System.ComponentModel.DataAnnotations;
-using Microsoft.AspNetCore.Mvc;
+﻿using Microsoft.AspNetCore.Mvc;
 
 namespace Rinsen.Outback.Models;
 
@@ -8,18 +7,25 @@ public class AuthorizeModel
     /// <summary>
     /// Gets or sets the client identifier provided in the query string.
     /// </summary>
-    /// <remarks>This property is required and must be provided as a query parameter named
-    /// <c>client_id</c>.</remarks>
-    [Required]
+    /// <remarks>
+    /// Required for a direct authorization request. It is validated explicitly by
+    /// the authorize endpoint (rather than with <c>[Required]</c>) because the
+    /// Pushed Authorization Request path (RFC 9126, STD-001) omits most of these
+    /// parameters from the query string, and <c>[ApiController]</c> automatic
+    /// model-state validation would otherwise reject the request before the
+    /// action can distinguish the two modes.
+    /// </remarks>
     [FromQuery(Name = "client_id")]
     public string ClientId { get; set; } = string.Empty;
 
     /// <summary>
     /// Gets or sets the code challenge used for PKCE (Proof Key for Code Exchange) authentication.
     /// </summary>
-    /// <remarks>This property is required and must be provided as a query parameter named
-    /// <c>code_challenge</c>.</remarks>
-    [Required]
+    /// <remarks>
+    /// Required for a direct authorization request. It is validated explicitly by
+    /// the authorize endpoint (see <see cref="ClientId"/> for why <c>[Required]</c>
+    /// is not used).
+    /// </remarks>
     [FromQuery(Name = "code_challenge")]
     public string CodeChallenge { get; set; } = string.Empty;
 
@@ -44,7 +50,11 @@ public class AuthorizeModel
     /// <summary>
     /// Gets or sets the response type parameter for the request.
     /// </summary>
-    [Required]
+    /// <remarks>
+    /// Required for a direct authorization request. It is validated explicitly by
+    /// the authorize endpoint (see <see cref="ClientId"/> for why <c>[Required]</c>
+    /// is not used).
+    /// </remarks>
     [FromQuery(Name = "response_type")]
     public string ResponseType { get; set; } = string.Empty;
 
@@ -119,4 +129,17 @@ public class AuthorizeModel
     /// </remarks>
     [FromQuery(Name = "claims")]
     public string Claims { get; set; } = string.Empty;
+
+    /// <summary>
+    /// STD-001: the single-use <c>request_uri</c> from a Pushed Authorization
+    /// Request (RFC 9126 §2.1). When present, the authorization-request
+    /// parameters are read from the stored PAR request instead of the query
+    /// string.
+    /// </summary>
+    /// <remarks>
+    /// A <c>request_uri</c> is single-use and short-lived; presenting it a
+    /// second time, or after it has expired, is an <c>invalid_request_uri</c>.
+    /// </remarks>
+    [FromQuery(Name = "request_uri")]
+    public string RequestUri { get; set; } = string.Empty;
 }

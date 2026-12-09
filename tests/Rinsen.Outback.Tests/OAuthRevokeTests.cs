@@ -221,7 +221,8 @@ namespace Rinsen.Outback.Tests
                 NullLogger<OAuthController>.Instance,
                 new FakeUserInfoAccessor(),
                 grantAccessor,
-                new NoOpBackchannelLogoutNotifier())
+                new NoOpBackchannelLogoutNotifier(),
+                new InMemoryPushedAuthorizationRequestStore())
             {
                 ControllerContext = new ControllerContext
                 {

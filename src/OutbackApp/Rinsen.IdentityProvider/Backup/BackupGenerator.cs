@@ -52,6 +52,7 @@ namespace Rinsen.IdentityProvider.Backup
                     Name = client.Name,
                     PostLogoutRedirectUris = client.PostLogoutRedirectUris.Select(plru => new BackupClientPostLogoutRedirectUri { PostLogoutRedirectUri = plru.PostLogoutRedirectUri, Description = plru.Description }).ToList(),
                     BackchannelLogoutUris = client.BackchannelLogoutUris.Select(blu => new BackupClientBackchannelLogoutUri { BackchannelLogoutUri = blu.BackchannelLogoutUri, Description = blu.Description }).ToList(),
+                    RequirePushedAuthorizationRequests = client.RequirePushedAuthorizationRequests,
                     Updated = client.Updated,
                 });
             }

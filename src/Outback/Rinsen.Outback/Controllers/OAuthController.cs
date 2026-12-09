@@ -39,6 +39,13 @@ public class OAuthController : Controller
     private readonly IUserInfoAccessor _userInfoAccessor;
     private readonly IRefreshTokenGrantAccessor _refreshTokenGrantAccessor;
     private readonly IBackchannelLogoutNotifier _backchannelLogoutNotifier;
+    private readonly IPushedAuthorizationRequestStore _pushedAuthorizationRequestStore;
+
+    /// <summary>
+    /// STD-001: the lifetime of a Pushed Authorization Request in seconds
+    /// (RFC 9126 §2.1.1: the lifetime SHOULD be ≤ 60 seconds).
+    /// </summary>
+    private const int PushedAuthorizationRequestLifetimeSeconds = 60;
 
     public OAuthController(
         IClientService clientService,
@@ -46,7 +53,8 @@ public class OAuthController : Controller
         ILogger<OAuthController> logger,
         IUserInfoAccessor userInfoAccessor,
         IRefreshTokenGrantAccessor refreshTokenGrantAccessor,
-        IBackchannelLogoutNotifier backchannelLogoutNotifier)
+        IBackchannelLogoutNotifier backchannelLogoutNotifier,
+        IPushedAuthorizationRequestStore pushedAuthorizationRequestStore)
     {
         _clientService = clientService;
         _grantTypeHandlers = grantTypeHandlers;
@@ -54,6 +62,7 @@ public class OAuthController : Controller
         _userInfoAccessor = userInfoAccessor;
         _refreshTokenGrantAccessor = refreshTokenGrantAccessor;
         _backchannelLogoutNotifier = backchannelLogoutNotifier;
+        _pushedAuthorizationRequestStore = pushedAuthorizationRequestStore;
     }
 
     /// <summary>
@@ -76,9 +85,66 @@ public class OAuthController : Controller
     [Route("authorize")]
     public async Task<IActionResult> Authorize([FromQuery] AuthorizeModel model)
     {
-        if (ModelState.IsValid)
+        // STD-001: when a request_uri is present, the authorization-request
+        // parameters come from the stored Pushed Authorization Request (RFC 9126
+        // §2.1.1). The request is single-use and short-lived; presenting it a
+        // second time, or after it has expired, is an invalid_request_uri.
+        var parUsed = false;
+
+        if (!string.IsNullOrEmpty(model.RequestUri))
+        {
+            var par = await _pushedAuthorizationRequestStore.ConsumeAsync(model.RequestUri);
+
+            if (par is null)
+            {
+                _logger.LogWarning("request_uri {RequestUri} is invalid, already used, or expired", model.RequestUri);
+
+                return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequestUri });
+            }
+
+            // The client_id in the authorization request MUST match the client
+            // that pushed the request (RFC 9126 §2.2).
+            if (string.IsNullOrEmpty(model.ClientId) || !string.Equals(par.ClientId, model.ClientId, StringComparison.Ordinal))
+            {
+                _logger.LogWarning("client_id {ClientId} does not match the PAR request owner {OwnerClientId}", model.ClientId, par.ClientId);
+
+                return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequestUri });
+            }
+
+            // Use the stored parameters; the query string only carried client_id
+            // and request_uri.
+            model = par.Parameters;
+            parUsed = true;
+        }
+        else
+        {
+            // Direct authorization request (no PAR): the required parameters are
+            // validated here explicitly. AuthorizeModel intentionally carries no
+            // [Required] attributes because the PAR path omits most of these
+            // parameters from the query string, and [ApiController] automatic
+            // model-state validation would reject the request before this action
+            // could distinguish the two modes.
+            if (string.IsNullOrEmpty(model.ClientId) || string.IsNullOrEmpty(model.ResponseType) || string.IsNullOrEmpty(model.CodeChallenge))
+            {
+                _logger.LogWarning("Missing required authorization parameters for client {ClientId}", model.ClientId);
+
+                return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequest });
+            }
+        }
+
+        if (parUsed || ModelState.IsValid)
         {
             var client = await _clientService.GetClient(model.ClientId);
+
+            // STD-001: a client that requires Pushed Authorization Requests MUST
+            // NOT be authorized with parameters in the query string — it must
+            // present a request_uri obtained from the PAR endpoint.
+            if (client.RequirePushedAuthorizationRequests && !parUsed)
+            {
+                _logger.LogWarning("Client {ClientId} requires Pushed Authorization Requests", client.ClientId);
+
+                return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequest });
+            }
 
             var grantTypeHandler = _grantTypeHandlers.SingleOrDefault(h => h.GrantType == "authorization_code");
 
@@ -311,6 +377,109 @@ public class OAuthController : Controller
         _logger.LogWarning("Model validation failed for {ClientId} with errors {Errors}", model.ClientId, errorString);
 
         return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequest });
+    }
+
+    /// <summary>
+    /// STD-001: the Pushed Authorization Request endpoint (RFC 9126 §2.1). The
+    /// client authenticates and POSTs the authorization-request parameters it
+    /// would otherwise send in the query string of the authorize endpoint. The
+    /// Authorization Server stores them under a unique, single-use
+    /// <c>request_uri</c> with a short lifetime and returns it together with
+    /// <c>expires_in</c>.
+    /// </summary>
+    /// <remarks>
+    /// The endpoint is a protected resource: the client MUST authenticate
+    /// (client_secret_basic or client_secret_post). The authorization-request
+    /// parameters are validated up front so a client cannot push a request that
+    /// would be rejected at the authorize endpoint.
+    /// </remarks>
+    [HttpPost]
+    [AllowAnonymous]
+    [Route("par")]
+    [EnableRateLimiting(RateLimitingPolicies.Credentials)]
+    public async Task<IActionResult> PushedAuthorizationRequest([FromForm] PushedAuthorizationRequestModel model)
+    {
+        // The client authenticates with client_secret_basic or client_secret_post
+        // (the same methods as the token endpoint). Missing or invalid
+        // credentials are rejected below.
+        ClientIdentity clientIdentity;
+        try
+        {
+            clientIdentity = ClientIdentityHelper.GetClientIdentity(model, Request.Headers);
+        }
+        catch (Exception e)
+        {
+            _logger.LogError(e, "Failed to get client credentials for PAR");
+
+            return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidClient });
+        }
+
+        Client client;
+        try
+        {
+            client = await _clientService.GetClient(clientIdentity);
+        }
+        catch (Exception)
+        {
+            _logger.LogError("Client {clientId} is not found for PAR", clientIdentity.ClientId);
+
+            return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidClient });
+        }
+
+        // The stored parameters must carry the authenticated client's identifier
+        // (a client_secret_basic request may not send client_id in the body).
+        model.ClientId = client.ClientId;
+
+        if (model.ResponseType != "code")
+        {
+            _logger.LogWarning("response_type {ResponseType} is not valid for PAR of client {ClientId}", model.ResponseType, client.ClientId);
+
+            return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequest });
+        }
+
+        if (string.IsNullOrEmpty(model.CodeChallenge))
+        {
+            _logger.LogWarning("code_challenge is required for PAR of client {ClientId}", client.ClientId);
+
+            return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequest });
+        }
+
+        if (!ClientValidator.IsScopeValid(client, model.Scope))
+        {
+            _logger.LogWarning("Client scopes {Scope} is not valid for PAR of client {ClientId}", model.Scope, client.ClientId);
+
+            return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidScope });
+        }
+
+        if (!ClientValidator.IsRedirectUriValid(client, model.RedirectUri))
+        {
+            _logger.LogWarning("Redirect uri {RedirectUri} is not valid for PAR of {ClientId}", model.RedirectUri, client.ClientId);
+
+            return BadRequest(new ErrorResponse { Error = ErrorResponses.InvalidRequest });
+        }
+
+        var requestUri = $"urn:ietf:params:oauth:request_uri:{Guid.NewGuid():N}";
+
+        var now = DateTimeOffset.UtcNow;
+
+        var par = new PushedAuthorizationRequest
+        {
+            RequestUri = requestUri,
+            ClientId = client.ClientId,
+            Parameters = model.ToAuthorizeModel(),
+            Created = now,
+            Expires = now.AddSeconds(PushedAuthorizationRequestLifetimeSeconds),
+        };
+
+        await _pushedAuthorizationRequestStore.SaveAsync(par);
+
+        AddCacheControlHeader();
+
+        return Json(new PushedAuthorizationRequestResponse
+        {
+            RequestUri = requestUri,
+            ExpiresIn = PushedAuthorizationRequestLifetimeSeconds,
+        });
     }
 
     /// <summary>

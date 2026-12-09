@@ -1,6 +1,7 @@
 ﻿using System;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Rinsen.Outback;
+using Rinsen.Outback.Accessors;
 using Rinsen.Outback.Clients;
 using Rinsen.Outback.Configuration;
 using Rinsen.Outback.Grants;
@@ -51,6 +52,13 @@ public static class ExtensionMethods
         // only use the protocol library get a no-op so the controllers still
         // resolve.
         services.TryAddScoped<IBackchannelLogoutNotifier, NoOpBackchannelLogoutNotifier>();
+
+        // STD-001: default Pushed Authorization Request store (RFC 9126). A host
+        // that uses the identity provider (AddRinsenIdentity) registers a
+        // persistent (EF) implementation before this runs, so TryAdd keeps that
+        // one; hosts that only use the protocol library (e.g. the SampleServer)
+        // get an in-memory singleton so the PAR endpoint resolves out of the box.
+        services.TryAddSingleton<IPushedAuthorizationRequestStore, InMemoryPushedAuthorizationRequestStore>();
 
         services.AddScoped<IRefreshTokenGrantTypeHandler, RefreshTokenGrantTypeHandler>();
 

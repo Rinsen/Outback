@@ -15,6 +15,7 @@ namespace Rinsen.Outback.App.ApiControllers;
 [ApiController]
 [Route("Outback/api/[controller]")]
 [Authorize(Policy = "AdminsOnly")]
+[TypeFilter(typeof(ClientExceptionFilter))]
 public class ClientController : Controller
 {
     private readonly ClientService _clientService;

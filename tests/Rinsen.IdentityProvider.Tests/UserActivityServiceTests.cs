@@ -31,7 +31,7 @@ public class UserActivityServiceTests
 
         public Task CreateAsync(Identity identity) => Task.CompletedTask;
         public Task<Identity> GetAsync(Guid identityId) => Task.FromResult(_identities[identityId]);
-        public Task<Identity> TryGetAsync(Guid identityId) => Task.FromResult(_identities.TryGetValue(identityId, out var i) ? i : null);
+        public Task<Identity?> TryGetAsync(Guid identityId) => Task.FromResult(_identities.TryGetValue(identityId, out var i) ? i : null);
         public Task<List<Identity>> GetAllAsync() => Task.FromResult(_identities.Values.ToList());
         public Task<int> CountAsync() => Task.FromResult(_identities.Values.Count(m => m.Deleted is null));
         public Task UpdateAsync(Identity identity) => Task.CompletedTask;
@@ -68,7 +68,7 @@ public class UserActivityServiceTests
             return Task.FromResult<IEnumerable<Session>>(result);
         }
 
-        public Task<Session> GetAsync(string sessionId, bool includeDeleted = false)
+        public Task<Session?> GetAsync(string sessionId, bool includeDeleted = false)
         {
             var session = _sessions.FirstOrDefault(m => m.SessionId == sessionId && (includeDeleted || m.Deleted is null));
             return Task.FromResult(session);

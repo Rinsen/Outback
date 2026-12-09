@@ -48,6 +48,8 @@ public class InstallerStartup : IDatabaseSetup
         databaseVersions.Add(new InitializeDatabase(configuration));
         databaseVersions.Add(new CreateTables());
         databaseVersions.Add(new OutbackTableInstallation());
+        // STD-001: Pushed Authorization Requests (RFC 9126).
+        databaseVersions.Add(new PushedAuthorizationRequestInstallation());
     }
 }
 

@@ -77,6 +77,20 @@ public class BackchannelLogoutNotifier : IBackchannelLogoutNotifier
             return;
         }
 
+        // OIDC Back-Channel Logout 1.0: the logout_token MUST carry a valid
+        // iss claim. If the issuer cannot be resolved (no Issuer configured and
+        // no HTTP context), fail closed: log and skip rather than emit a token
+        // with an empty iss that every validating Relying Party would reject.
+        var issuer = ResolveIssuer();
+
+        if (string.IsNullOrEmpty(issuer))
+        {
+            _logger.LogWarning(
+                "Back-channel logout for subject {SubjectId} skipped: the issuer could not be resolved. Configure the Issuer property when notifying outside an HTTP request context.",
+                subjectId);
+            return;
+        }
+
         // Find the active clients that have at least one non-deleted
         // backchannel_logout_uri registered.
         var clients = await _outbackDbContext.Clients
@@ -102,7 +116,6 @@ public class BackchannelLogoutNotifier : IBackchannelLogoutNotifier
             return;
         }
 
-        var issuer = ResolveIssuer();
         var key = await _tokenSigningAccessor.GetSigningSecurityKey();
         var tokenHandler = new JsonWebTokenHandler();
 
@@ -112,6 +125,18 @@ public class BackchannelLogoutNotifier : IBackchannelLogoutNotifier
 
             foreach (var uri in target.Uris)
             {
+                // Defense in depth: URIs registered before validation was
+                // introduced (or via a path that bypasses it) are re-checked
+                // here, at the point where the outbound request would actually
+                // be made.
+                if (!BackchannelLogoutUriValidator.TryValidate(uri, out var validationError))
+                {
+                    _logger.LogWarning(
+                        "Back-channel logout to {Uri} for client {ClientId} skipped: {Error}",
+                        uri, target.ClientId, validationError);
+                    continue;
+                }
+
                 await PostLogoutTokenAsync(uri, token, cancellationToken);
             }
         }
@@ -193,7 +218,11 @@ public class BackchannelLogoutNotifier : IBackchannelLogoutNotifier
         _logger.LogWarning(lastException, "Back-channel logout token delivery to {Uri} failed after {Max} attempts", uri, MaxDeliveryAttempts);
     }
 
-    private string ResolveIssuer()
+    /// <summary>
+    /// Resolves the issuer for the <c>iss</c> claim, or null when it cannot be
+    /// determined (no <see cref="Issuer"/> configured and no HTTP context).
+    /// </summary>
+    private string? ResolveIssuer()
     {
         if (!string.IsNullOrEmpty(Issuer))
         {
@@ -207,6 +236,6 @@ public class BackchannelLogoutNotifier : IBackchannelLogoutNotifier
             return httpContext.Request.Scheme + "://" + httpContext.Request.Host.ToString();
         }
 
-        return string.Empty;
+        return null;
     }
 }

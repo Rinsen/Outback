@@ -19,6 +19,11 @@ public static class ClientIdentityHelper
         return GetClientIdentity(model.ClientId, model.ClientSecret, headers);
     }
 
+    public static ClientIdentity GetClientIdentity(PushedAuthorizationRequestModel model, IHeaderDictionary headers)
+    {
+        return GetClientIdentity(model.ClientId, model.ClientSecret, headers);
+    }
+
     private static ClientIdentity GetClientIdentity(string clientId, string clientSecret, IHeaderDictionary headers)
     {
         // Basic auth or post paramaters for client auth and not both

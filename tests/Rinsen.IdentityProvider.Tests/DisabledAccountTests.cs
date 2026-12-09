@@ -81,9 +81,9 @@ namespace Rinsen.IdentityProvider.Tests
                 new PasswordHashGenerator(),
                 NullLogger<LocalAccountService>.Instance);
 
-            var created = localAccountService.CreateAsync(IdentityId, LoginId, Password).GetAwaiter().GetResult();
+            var created = await localAccountService.CreateAsync(IdentityId, LoginId, Password);
             Assert.True(created.Succeeded);
-            Assert.True(!created.LocalAccount.IsDisabled, "the control account must be enabled");
+            Assert.True(!created.LocalAccount!.IsDisabled, "the control account must be enabled");
 
             var httpContextAccessor = new HttpContextAccessor();
 
@@ -170,7 +170,7 @@ namespace Rinsen.IdentityProvider.Tests
                 options,
                 new PasswordHashGenerator());
 
-            return (loginService, created.LocalAccount);
+            return (loginService, created.LocalAccount!);
         }
 
         /// <summary>
@@ -179,9 +179,9 @@ namespace Rinsen.IdentityProvider.Tests
         /// </summary>
         private sealed class FakeLocalAccountStorage : ILocalAccountStorage
         {
-            private LocalAccount _localAccount;
+            private LocalAccount? _localAccount;
 
-            public FakeLocalAccountStorage(LocalAccount localAccount)
+            public FakeLocalAccountStorage(LocalAccount? localAccount)
             {
                 _localAccount = localAccount;
             }
@@ -214,7 +214,7 @@ namespace Rinsen.IdentityProvider.Tests
 
             public Task<List<LocalAccount>> GetAllAsync()
             {
-                return Task.FromResult(new List<LocalAccount> { _localAccount });
+                return Task.FromResult(new List<LocalAccount> { _localAccount! });
             }
 
             public Task UpdateAsync(LocalAccount localAccount)
@@ -240,7 +240,7 @@ namespace Rinsen.IdentityProvider.Tests
                 IdentityId = identityId;
             }
 
-            public ClaimsPrincipal ClaimsPrincipal { get; }
+            public ClaimsPrincipal ClaimsPrincipal { get; } = null!;
             public Guid IdentityId { get; }
         }
 
@@ -280,7 +280,7 @@ namespace Rinsen.IdentityProvider.Tests
 
         private sealed class StubHttpContextAccessor : IHttpContextAccessor
         {
-            public HttpContext HttpContext { get; set; }
+            public HttpContext? HttpContext { get; set; }
         }
 
         // Success-path stubs: the enabled account reaches PrivateLogin, which

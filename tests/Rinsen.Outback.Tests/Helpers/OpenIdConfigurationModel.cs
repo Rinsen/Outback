@@ -78,5 +78,11 @@ namespace Rinsen.Outback.Tests.Helpers
         [JsonPropertyName("request_parameter_supported")]
         public bool RequestParameterSupported { get; set; }
 
+        [JsonPropertyName("pushed_authorization_request_endpoint")]
+        public string PushedAuthorizationRequestEndpoint { get; set; } = string.Empty;
+
+        [JsonPropertyName("require_pushed_authorization_requests")]
+        public bool RequirePushedAuthorizationRequests { get; set; }
+
     }
 }

@@ -70,7 +70,7 @@ namespace Rinsen.IdentityProvider.Tests
                 $"unknown-account path ({unknownDuration.TotalMilliseconds:0.0} ms) is much slower than the known-account path ({knownDuration.TotalMilliseconds:0.0} ms)");
         }
 
-        private static (LoginService, CountingPasswordHashGenerator) CreateLoginService(LocalAccount knownAccount)
+        private static (LoginService, CountingPasswordHashGenerator) CreateLoginService(LocalAccount? knownAccount)
         {
             var options = new IdentityOptions();
             var spy = new CountingPasswordHashGenerator();
@@ -118,7 +118,7 @@ namespace Rinsen.IdentityProvider.Tests
 
             Assert.True(result.Succeeded);
 
-            return result.LocalAccount;
+            return result.LocalAccount!;
         }
 
         private static TimeSpan MedianDuration(Func<Task> action, int runs = 3)
@@ -163,9 +163,9 @@ namespace Rinsen.IdentityProvider.Tests
         /// </summary>
         private sealed class FakeLocalAccountStorage : ILocalAccountStorage
         {
-            private LocalAccount _localAccount;
+            private LocalAccount? _localAccount;
 
-            public FakeLocalAccountStorage(LocalAccount localAccount)
+            public FakeLocalAccountStorage(LocalAccount? localAccount)
             {
                 _localAccount = localAccount;
             }
@@ -198,7 +198,7 @@ namespace Rinsen.IdentityProvider.Tests
 
             public Task<List<LocalAccount>> GetAllAsync()
             {
-                return Task.FromResult(new List<LocalAccount> { _localAccount });
+                return Task.FromResult(new List<LocalAccount> { _localAccount! });
             }
 
             public Task UpdateAsync(LocalAccount localAccount)
@@ -224,7 +224,7 @@ namespace Rinsen.IdentityProvider.Tests
                 IdentityId = identityId;
             }
 
-            public ClaimsPrincipal ClaimsPrincipal { get; }
+            public ClaimsPrincipal ClaimsPrincipal { get; } = null!;
             public Guid IdentityId { get; }
         }
 
@@ -264,7 +264,7 @@ namespace Rinsen.IdentityProvider.Tests
 
         private sealed class StubHttpContextAccessor : IHttpContextAccessor
         {
-            public HttpContext HttpContext { get; set; }
+            public HttpContext? HttpContext { get; set; }
         }
     }
 }

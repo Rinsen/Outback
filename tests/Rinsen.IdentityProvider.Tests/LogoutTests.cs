@@ -244,14 +244,14 @@ namespace Rinsen.IdentityProvider.Tests
                 return Task.FromResult<IEnumerable<Session>>(result);
             }
 
-            public Task<Session> GetAsync(string sessionId, bool includeDeleted = false)
+            public Task<Session?> GetAsync(string sessionId, bool includeDeleted = false)
             {
                 if (_sessions.TryGetValue(sessionId, out var session) && (includeDeleted || session.Deleted is null))
                 {
-                    return Task.FromResult(session);
+                    return Task.FromResult<Session?>(session);
                 }
 
-                return Task.FromResult<Session>(null);
+                return Task.FromResult<Session?>(null);
             }
 
             public Task UpdateAsync(Session session)

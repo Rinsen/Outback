@@ -75,4 +75,20 @@ public class OpenIdConfiguration
 
     [JsonPropertyName("request_parameter_supported")]
     public bool RequestParameterSupported { get; set; }
+
+    /// <summary>
+    /// STD-001: the Pushed Authorization Request endpoint (RFC 9126 §2.1).
+    /// Present when the Authorization Server supports PAR (it always does here).
+    /// </summary>
+    [JsonPropertyName("pushed_authorization_request_endpoint")]
+    public string PushedAuthorizationRequestEndpoint { get; set; } = string.Empty;
+
+    /// <summary>
+    /// STD-001: a Boolean indicating whether the Authorization Server globally
+    /// requires Pushed Authorization Requests (RFC 9126 §2.1). Per-client
+    /// enforcement (a client's <c>require_pushed_authorization_requests</c>) is
+    /// a separate, per-client setting applied at the authorize endpoint.
+    /// </summary>
+    [JsonPropertyName("require_pushed_authorization_requests")]
+    public bool RequirePushedAuthorizationRequests { get; set; }
 }

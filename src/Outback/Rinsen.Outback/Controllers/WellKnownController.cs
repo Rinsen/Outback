@@ -49,6 +49,11 @@ public class WellKnownController : ControllerBase
             Issuer = baseUrl,
             JwksUri = $"{baseUrl}/.well-known/openid-configuration/jwks",
             AuthorizationEndpoint = $"{baseUrl}/oauth/authorize",
+            // STD-001: the Pushed Authorization Request endpoint (RFC 9126). PAR
+            // is always available; the server does not globally require it
+            // (per-client enforcement is a separate, per-client setting).
+            PushedAuthorizationRequestEndpoint = $"{baseUrl}/oauth/par",
+            RequirePushedAuthorizationRequests = false,
             TokenEndpoint = $"{baseUrl}/oauth/token",
             // OIDC-010: the token revocation endpoint (RFC 7009).
             RevocationEndpoint = $"{baseUrl}/oauth/revoke",

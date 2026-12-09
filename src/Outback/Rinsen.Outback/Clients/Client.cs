@@ -68,6 +68,14 @@ public class Client
     /// </summary>
     public bool AddUserInfoClaimsInIdentityToken { get; set; }
 
+    /// <summary>
+    /// STD-001: when true, this client MUST use Pushed Authorization Requests
+    /// (RFC 9126) — the authorize endpoint rejects a direct authorization
+    /// request (parameters in the query string) and only accepts a
+    /// <c>request_uri</c> obtained from the PAR endpoint.
+    /// </summary>
+    public bool RequirePushedAuthorizationRequests { get; set; }
+
     public List<ClientClaim> ClientClaims { get; set; } = new List<ClientClaim>();
 
     public List<string> Secrets { get; set; } = new List<string>();
