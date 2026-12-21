@@ -1,0 +1,31 @@
+# Runs the xUnit v3 test suites (Microsoft.Testing.Platform) on every PR and
+# on pushes to main, so merges can be gated on a green test run.
+#
+# The MTP-based `dotnet test` is opted in via global.json; on the .NET 10+
+# SDK the VSTest-based implementation no longer supports these test projects.
+name: Test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '11.0.x'
+
+      - name: Test
+        run: dotnet test
